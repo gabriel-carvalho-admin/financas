@@ -632,21 +632,21 @@ function formEmprestimo(pid, id) {
       o ? await store.set("lancamentos", o.id, d) : await store.add("lancamentos", d); },
     onDelete: o ? () => store.del("lancamentos", o.id) : null });
 }
-function contaPessoa(pid, ym = S.mes) {
-  const fim = `${ym}-31`, ls = S.data.lancamentos.filter(l => l.pessoaId === pid && (l.tipo === "despesa" ? mesComp(l) <= ym : l.data <= fim));
+function contaPessoa(pid, ym = S.mes, soMes = false) {
+  const fim = `${ym}-31`, ls = S.data.lancamentos.filter(l => l.pessoaId === pid && (l.tipo === "despesa" ? (soMes ? mesComp(l) === ym : mesComp(l) <= ym) : (soMes ? l.data >= `${ym}-01` : true) && l.data <= fim));
   const gasto = total(ls.filter(l => l.tipo === "despesa")), pago = total(ls.filter(l => l.tipo === "receita" && l.reembolso));
   return { gasto, pago, deve: r2(gasto - pago) };
 }
 const gastosDe = pid => doMes("despesa").filter(l => l.pessoaId === pid);
 V.pessoas = () => {
   const ps = [...S.data.pessoas].sort((a, b) => (a.ordem ?? 1e9) - (b.ordem ?? 1e9) || a.nome.localeCompare(b.nome)), tudo = total(doMes("despesa")) || 1, validos = new Set(ps.map(p => p.id));
-  const mesNome = MESES[Number(S.mes.slice(5)) - 1].toLowerCase();
-  const card = (p, arr) => { const t = total(arr), kc = total(arr.filter(l => l.cartaoId)), c = p.id ? contaPessoa(p.id) : null;
+  const mesNome = MESES[Number(S.mes.slice(5)) - 1].toLowerCase(), soMes = S.pDiv === "mes", cp = id => contaPessoa(id, S.mes, soMes);
+  const card = (p, arr) => { const t = total(arr), kc = total(arr.filter(l => l.cartaoId)), c = p.id ? cp(p.id) : null;
     return `<div class="card pcard" data-act="verPessoa" data-id="${p.id}"><div class="hd">${p.id ? '<span class="grip" data-act="nada" title="Arrastar para mudar de grupo ou de ordem" aria-label="Arrastar">⠿</span>' : ""}${av(ini(p.nome), p.cor)}<div class="tx"><b>${esc(p.nome)}</b><small>${arr.length} ${arr.length === 1 ? "despesa" : "despesas"} no mês</small></div>
       <button class="link mais" data-act="novo" data-pessoa="${p.id}" title="Nova despesa">+</button>${p.id ? `<button data-act="editPessoa" data-id="${p.id}" title="Editar">${ico("mais")}</button>` : ""}</div>
       <div class="fat"><span>Gasto em ${mesNome}</span><b class="${t > 0 ? "neg" : ""}">${brl(t)}</b></div>
       ${c ? `<div class="prog" style="margin-top:10px"><i style="width:${c.gasto > 0 ? Math.max(0, Math.min(100, c.pago / c.gasto * 100)) : 0}%;background:var(--ok)"></i></div>
-      <div class="tri" style="margin-top:12px"><div><small>Total a cobrar</small>${brl(c.gasto)}</div><div><small>Já pagou</small><span class="pos">${brl(c.pago)}</span></div><div><small>${c.deve < -0.005 ? "Crédito" : "Ainda deve"}</small><b class="${c.deve > 0.005 ? "neg" : "pos"}">${brl(Math.abs(c.deve))}</b></div></div>
+      <div class="tri" style="margin-top:12px"><div><small>${soMes ? "Cobrado no mês" : "Total a cobrar"}</small>${brl(c.gasto)}</div><div><small>Já pagou</small><span class="pos">${brl(c.pago)}</span></div><div><small>${c.deve < -0.005 ? "Crédito" : "Ainda deve"}</small><b class="${c.deve > 0.005 ? "neg" : "pos"}">${brl(Math.abs(c.deve))}</b></div></div>
       ${(() => { const es = emprestimos(p.id); if (!es.length) return ""; const prox = es.filter(e => e.vencimento).map(e => e.vencimento).sort(), venc = c.deve > 0.005 && prox.some(d => d < hoje()), alvo = prox.find(d => d >= hoje()) || prox[prox.length - 1];
         return `<div class="emp ${venc ? "neg" : "mut"}">🤝 Emprestado: <b>${brl(total(es))}</b>${alvo ? ` · ${venc ? "venceu em " + dataBR(prox.find(d => d < hoje())) : "pagar até " + dataBR(alvo)}` : ""}</div>`; })()}
       <div class="dash-l"></div><div class="ft" style="margin-top:0;flex-wrap:wrap"><span class="tag" style="background:${c.deve > 0.005 ? "#d9483b" : "#2e9e5b"}">${c.deve > 0.005 ? "Deve" : c.deve < -0.005 ? "Pagou a mais" : "Quitado"}</span><span><button class="link" data-act="emprestar" data-id="${p.id}">Emprestar</button> &nbsp; <button class="link" data-act="pagarPessoa" data-id="${p.id}">Registrar pagamento</button></span></div>`
@@ -655,13 +655,14 @@ V.pessoas = () => {
   const meus = doMes("despesa").filter(l => !validos.has(l.pessoaId));
   const outros = r2(ps.reduce((s0, p) => s0 + total(gastosDe(p.id)), 0));
   return `<div class="tools"><h2 style="flex:1">Gastos por pessoa e empresa</h2><button class="btn" data-act="editPessoa">Nova pessoa</button><button class="btn ghost" data-act="editPessoa" data-grupo="empresas">Nova empresa</button></div>
+  <div class="pertop"><div class="seg per" role="group" aria-label="Dívidas a mostrar">${[["todos", "Dívidas de todos os meses"], ["mes", "Só de " + mesNome]].map(([k, n]) => `<button class="${(soMes ? "mes" : "todos") === k ? "on" : ""}" data-act="pDiv" data-v="${k}">${n}</button>`).join("")}</div><span class="mut">${soMes ? `Mostra só o que foi cobrado e pago em ${mesNome}` : `Soma tudo desde o início até ${mesNome}`}</span></div>
   <div class="grid cc">${card({ id: "", nome: "Eu", cor: "#3b7ddd" }, meus)}</div>
-  ${(() => { const bloco = ([k, n]) => { const g = ps.filter(p => grupoDe(p) === k), deve = r2(g.reduce((s0, p) => s0 + Math.max(0, contaPessoa(p.id).deve), 0)), emp = k === "empresas";
+  ${(() => { const bloco = ([k, n]) => { const g = ps.filter(p => grupoDe(p) === k), deve = r2(g.reduce((s0, p) => s0 + Math.max(0, cp(p.id).deve), 0)), emp = k === "empresas";
       return `<div class="gh"><h3>${n}</h3><span>${g.length} ${emp ? (g.length === 1 ? "empresa" : "empresas") : g.length === 1 ? "pessoa" : "pessoas"} · a receber <b class="${deve > 0 ? "neg" : ""}">${brl(deve)}</b></span></div>
       <div class="grid cc pgrp" data-grupo="${k}">${g.map(p => card(p, gastosDe(p.id))).join("")}<div class="vazio">${emp ? "Arraste ou cadastre uma empresa aqui" : "Arraste alguém para cá"}</div></div>`; };
     return `<div class="pe"><div>${GRUPOS.filter(([k]) => k !== "empresas").map(bloco).join("")}</div><div class="pe-emp">${bloco(GRUPOS.find(([k]) => k === "empresas"))}</div></div>`; })()}
-  <div class="sum"><span>Meus gastos no mês: <b>${brl(total(meus))}</b></span><span>Gastos de pessoas e empresas no mês: <b>${brl(outros)}</b></span><span>Total a receber até ${mesNome}: <b class="neg">${brl(r2(ps.reduce((s0, p) => s0 + Math.max(0, contaPessoa(p.id).deve), 0)))}</b></span></div>
-  <div class="sum">${ps.length ? "Total a cobrar (gastos + empréstimos), já pagou e ainda deve somam tudo desde o início até o mês selecionado. Compras no cartão entram no mês em que a fatura vem, não no dia da compra. Arraste pelo botão ⠿ para mudar a pessoa de grupo ou de ordem." : ""}</div>
+  <div class="sum"><span>Meus gastos no mês: <b>${brl(total(meus))}</b></span><span>Gastos de pessoas e empresas no mês: <b>${brl(outros)}</b></span><span>${soMes ? "A receber só de " + mesNome : "Total a receber até " + mesNome}: <b class="neg">${brl(r2(ps.reduce((s0, p) => s0 + Math.max(0, cp(p.id).deve), 0)))}</b></span></div>
+  <div class="sum">${ps.length ? (soMes ? "Valores só do mês selecionado: o que foi cobrado nele, o que foi pago nele e a diferença." : "Total a cobrar (gastos + empréstimos), já pagou e ainda deve somam tudo desde o início até o mês selecionado.") + " Compras no cartão entram no mês em que a fatura vem, não no dia da compra. Arraste pelo botão ⠿ para mudar a pessoa de grupo ou de ordem." : ""}</div>
   ${ps.length ? "" : '<div class="sum">Cadastre as pessoas da casa e, em cada despesa, escolha de quem é o gasto.</div>'}`;
 };
 V.veiculos = () => {
@@ -1858,14 +1859,14 @@ const A = {
   verFatura: d => { const it = fatItens(d.id, S.mes).sort((a, b) => a.data.localeCompare(b.data));
     $("#modal").innerHTML = `<div class="ov" data-act="fechar"><div class="modal"><h2>Fatura — ${esc(by("cartoes", d.id).nome)}</h2>${it.map(l => `<div class="row" data-act="editL" data-id="${l.id}"><div class="tx"><div>${esc(l.descricao)}</div><small>${dataBR(l.data)} · ${sub(l)}</small></div><b>${brl(l.valor)}</b></div>`).join("") || '<div class="empty">Nenhuma despesa nesta fatura.</div>'}
     <div class="acts"><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`; },
-  verPessoa: d => { const validos = new Set(S.data.pessoas.map(p => p.id)), p = by("pessoas", d.id), c = p ? contaPessoa(p.id) : null;
-    const it = (p ? S.data.lancamentos.filter(l => l.tipo === "despesa" && mesComp(l) <= S.mes) : doMes("despesa")).filter(l => !l.emprestimo && (p ? l.pessoaId === p.id : !validos.has(l.pessoaId))).sort((a, b) => a.data.localeCompare(b.data));
+  pDiv: d => { S.pDiv = d.v; render(); }, verPessoa: d => { const validos = new Set(S.data.pessoas.map(p => p.id)), p = by("pessoas", d.id), soMes = S.pDiv === "mes", c = p ? contaPessoa(p.id, S.mes, soMes) : null;
+    const it = (p ? S.data.lancamentos.filter(l => l.tipo === "despesa" && (soMes ? mesComp(l) === S.mes : mesComp(l) <= S.mes)) : doMes("despesa")).filter(l => !l.emprestimo && (p ? l.pessoaId === p.id : !validos.has(l.pessoaId))).sort((a, b) => a.data.localeCompare(b.data));
     const porMes = p ? [...new Set(it.map(mesComp))].sort().reverse() : [];
-    const pg = p ? S.data.lancamentos.filter(l => l.reembolso && l.pessoaId === p.id && l.data <= `${S.mes}-31`).sort((a, b) => b.data.localeCompare(a.data)) : [];
+    const pg = p ? S.data.lancamentos.filter(l => l.reembolso && l.pessoaId === p.id && l.data <= `${S.mes}-31` && (!soMes || l.data >= `${S.mes}-01`)).sort((a, b) => b.data.localeCompare(a.data)) : [];
     const li = (l, k) => `<div class="row" data-act="editL" data-id="${l.id}"><div class="tx"><div>${esc(l.descricao)}</div><small>${dataBR(l.data)}${l.cartaoId && modoFatura() && fatMes(l) !== ymOf(l.data) ? ` · <b>fatura de ${MESES[Number(fatMes(l).slice(5)) - 1].toLowerCase()}</b>` : ""} · ${sub(l)}</small></div><b class="${k}">${brl(l.valor)}</b></div>`;
     $("#modal").innerHTML = `<div class="ov" data-act="fechar"><div class="modal"><h2>${esc(p ? p.nome : "Eu")}</h2>
-    ${c ? `<div class="tri" style="font-size:14px;margin-bottom:10px"><div><small>Total a cobrar</small>${brl(c.gasto)}</div><div><small>Já pagou</small><span class="pos">${brl(c.pago)}</span></div><div><small>${c.deve < -0.005 ? "Crédito" : "Ainda deve"}</small><b class="${c.deve > 0.005 ? "neg" : "pos"}">${brl(Math.abs(c.deve))}</b></div></div>` : ""}
-    ${p && emprestimos(p.id).length ? `<div class="day">Empréstimos</div>${emprestimos(p.id).map(l => `<div class="row" data-act="editL" data-id="${l.id}"><div class="tx"><div>${esc(l.descricao)}</div><small>Emprestado em ${dataBR(l.data)}${l.vencimento ? ` · <span class="${c.deve > 0.005 && l.vencimento < hoje() ? "neg b" : ""}">${c.deve > 0.005 && l.vencimento < hoje() ? "venceu em" : "pagar até"} ${dataBR(l.vencimento)}</span>` : ""}</small></div><b>${brl(l.valor)}</b></div>`).join("")}` : ""}
+    ${c ? `<div class="tri" style="font-size:14px;margin-bottom:10px"><div><small>${soMes ? "A cobrar no mês" : "Total a cobrar"}</small>${brl(c.gasto)}</div><div><small>Já pagou</small><span class="pos">${brl(c.pago)}</span></div><div><small>${c.deve < -0.005 ? "Crédito" : "Ainda deve"}</small><b class="${c.deve > 0.005 ? "neg" : "pos"}">${brl(Math.abs(c.deve))}</b></div></div>` : ""}
+    ${p && emprestimos(p.id).filter(l => !soMes || mesComp(l) === S.mes).length ? `<div class="day">Empréstimos</div>${emprestimos(p.id).filter(l => !soMes || mesComp(l) === S.mes).map(l => `<div class="row" data-act="editL" data-id="${l.id}"><div class="tx"><div>${esc(l.descricao)}</div><small>Emprestado em ${dataBR(l.data)}${l.vencimento ? ` · <span class="${c.deve > 0.005 && l.vencimento < hoje() ? "neg b" : ""}">${c.deve > 0.005 && l.vencimento < hoje() ? "venceu em" : "pagar até"} ${dataBR(l.vencimento)}</span>` : ""}</small></div><b>${brl(l.valor)}</b></div>`).join("")}` : ""}
     ${p ? (() => { const mesH = it.filter(l => mesComp(l) === S.mes), ant = it.filter(l => mesComp(l) !== S.mes), nm = MESES[Number(S.mes.slice(5)) - 1].toLowerCase(), grupo = m => `<div class="mut" style="margin:8px 0 2px"><b>${MESES[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</b> · ${brl(total(it.filter(l => mesComp(l) === m)))}</div>${it.filter(l => mesComp(l) === m).map(l => li(l, "")).join("")}`;
       return `<div class="day">Compras de ${nm} — ${brl(total(mesH))}</div>${mesH.map(l => li(l, "")).join("") || '<div class="empty">Nenhuma compra neste mês.</div>'}
       ${ant.length ? `<details style="margin-top:10px"><summary class="link" style="cursor:pointer">Meses anteriores · ${ant.length} ${ant.length === 1 ? "compra" : "compras"} · ${brl(total(ant))}</summary>${porMes.filter(m => m !== S.mes).map(grupo).join("")}</details>` : ""}`; })() : `<div class="day">Despesas do mês — ${brl(total(it))}</div>${it.map(l => li(l, "")).join("") || '<div class="empty">Nenhuma despesa neste mês.</div>'}`}
