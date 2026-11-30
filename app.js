@@ -9,7 +9,7 @@ const firebaseConfig = {
   appId: "1:986463923028:web:741ca828cfba9bba4bf6c1"
 };
 const FB = "https://www.gstatic.com/firebasejs/10.14.1/";
-const COLS = ["contas", "cartoes", "categorias", "lancamentos", "orcamentos", "pessoas", "fixas", "projetos", "movProjeto", "energia", "config", "objetivos", "veiculos"];
+const COLS = ["contas", "cartoes", "categorias", "lancamentos", "orcamentos", "pessoas", "fixas", "projetos", "movProjeto", "energia", "config", "objetivos", "veiculos", "meusProjetos"];
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 
 /* ---------- utilidades ---------- */
@@ -44,6 +44,7 @@ const I = {
   categorias: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>',
   config: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
   energia: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  meusprojetos: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   dilcar: '<path d="M12 3l2.6 5.6 6 .8-4.4 4.2 1.1 6-5.3-3-5.3 3 1.1-6L3.4 9.4l6-.8z"/>',
   objetivos: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3"/>',
   projecao: '<path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/>',
@@ -54,8 +55,8 @@ const I = {
 };
 const ico = n => `<svg class="ico" viewBox="0 0 24 24">${I[n]}</svg>`;
 const LOGO = '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="none" stroke="#3b7ddd" stroke-width="6"/><path d="M16 5a11 11 0 0 1 9.5 16.5" fill="none" stroke="#2e9e5b" stroke-width="6" stroke-linecap="round"/></svg>';
-const NAV = [["inicio", "Início"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["cartoes", "Cartões"], ["pessoas", "Pessoas"], ["veiculos", "Veículos"], ["orcamentos", "Orçamentos"], ["objetivos", "Objetivos"], ["relatorios", "Relatórios"], ["projecao", "Projeção de saldo"], ["calendario", "Calendário"], ["categorias", "Categorias"], ["energia", "Energia"], ["dilcar", "Dilcar Eventos"], ["config", "Ajustes"]];
-const MENU = [["", ["inicio", "contas", "lancamentos", "cartoes", "pessoas", "veiculos"]], ["Planejar", ["orcamentos", "objetivos"]], ["Analisar", ["relatorios", "projecao", "calendario", "categorias"]], ["Outros", ["energia", "dilcar"]], ["", ["config"]]];
+const NAV = [["inicio", "Início"], ["lancamentos", "Lançamentos"], ["contas", "Contas"], ["cartoes", "Cartões"], ["pessoas", "Pessoas"], ["veiculos", "Veículos"], ["orcamentos", "Orçamentos"], ["objetivos", "Objetivos"], ["relatorios", "Relatórios"], ["projecao", "Projeção de saldo"], ["calendario", "Calendário"], ["categorias", "Categorias"], ["energia", "Energia"], ["dilcar", "Dilcar Eventos"], ["meusprojetos", "Meus projetos"], ["config", "Ajustes"]];
+const MENU = [["", ["inicio", "contas", "lancamentos", "cartoes", "pessoas", "veiculos"]], ["Planejar", ["orcamentos", "objetivos"]], ["Analisar", ["relatorios", "projecao", "calendario", "categorias"]], ["Outros", ["energia", "dilcar", "meusprojetos"]], ["", ["config"]]];
 const EMOJIS = ["🍽️","🛒","🏠","🚗","⛽","💊","🎓","🎮","👨‍👩‍👧","👕","✈️","📱","💡","🐶","🎁","💼","💰","🛍️","📅","🏋️","☕","🧾","📦","➕"];
 const GRUPOS_EV = ["Buffet", "Bebidas", "Decoração", "Equipe", "Som e luz", "Locação", "Transporte", "Outros"];
 const PALETA = ["#4a9be0", "#f5b335", "#e0564a", "#7e57c2", "#2f8f83", "#f29a38", "#3f51b5", "#26a69a", "#e57373", "#78909c"];
@@ -144,6 +145,7 @@ function semearDemo() {
   D.lancamentos.forEach(l => { const sg = { Combustível: "Gasolina", Supermercado: "Compras do mês", Almoço: "Restaurante", Farmácia: "Remédios", Internet: "Internet", Energia: "Luz" }[l.descricao]; if (sg) l.subgrupo = sg; });
   D.fixas = [{ id: "fa", nome: "Água", dia: 10, categoriaId: c("Contas fixas"), contaId: "b" }, { id: "fl", nome: "Luz", dia: 22, categoriaId: c("Contas fixas"), contaId: "b" }, { id: "fi", nome: "Internet", dia: 8, categoriaId: c("Contas fixas"), contaId: "b" }];
   D.lancamentos.filter(l => ymOf(l.data) === m).forEach(l => { const f = { Energia: "fl", Internet: "fi" }[l.descricao]; if (f) Object.assign(l, { fixaId: f, mesRef: m, vencimento: l.data, descricao: f === "fl" ? "Luz" : l.descricao }); });
+  D.meusProjetos = [{ id: "mp1", nome: "Meu Financeiro", descricao: "App de finanças pessoais", cor: "#6366f1", links: [{ rotulo: "Abrir app", url: "https://gabriel-carvalho-admin.github.io/financas/" }, { rotulo: "Código no GitHub", url: "https://github.com/gabriel-carvalho-admin/financas" }] }, { id: "mp2", nome: "Dilcar Eventos", descricao: "Sistema de gestão de eventos", cor: "#2e9e5b", links: [{ rotulo: "Site", url: "https://example.com" }] }];
   D.projetos = [{ id: "p1", nome: "Casamento Ana e João", cliente: "Ana Souza", data: dataNoMes(addMes(m, 1), 12), valor: 18000, status: "andamento", cor: "#7e57c2" }, { id: "p2", nome: "Aniversário 15 anos", cliente: "Família Lima", data: dataNoMes(ant, 20), valor: 9000, status: "concluido", cor: "#f29a38" }];
   const M = (projetoId, tipo, descricao, valor, data, grupo = "", subgrupo = "") => ({ id: id(), projetoId, tipo, descricao, valor, data, grupo, subgrupo });
   D.movProjeto = [M("p1", "recebimento", "Sinal (30%)", 5400, dataNoMes(ant, 10)), M("p1", "recebimento", "2ª parcela", 6000, dataNoMes(m, 5)),
@@ -1127,6 +1129,16 @@ function paginaProjeto(p) {
   </div>`;
 }
 V.dilcar = () => { const p = S.proj && by("projetos", S.proj); return p ? paginaProjeto(p) : listaProjetos(); };
+/* ---------- Meus projetos (cards com links) ---------- */
+const urlOk = u => { u = (u || "").trim(); if (!u) return ""; if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u; try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch { return ""; } };
+const hostDe = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+V.meusprojetos = () => {
+  const L = [...S.data.meusProjetos].sort((a, b) => a.nome.localeCompare(b.nome)), nl = L.reduce((n, p) => n + (p.links || []).length, 0);
+  return `<div class="tools"><h2 style="flex:1">Meus projetos</h2><button class="btn" data-act="editMeuProj">Novo projeto</button></div>
+  ${L.length ? `<div class="grid cc">${L.map(p => `<div class="card mpcard"><div class="hd">${av(ini(p.nome), p.cor)}<div class="tx"><b>${esc(p.nome)}</b><small>${esc(p.descricao || ((p.links || []).length ? (p.links.length + (p.links.length === 1 ? " link" : " links")) : "Sem links"))}</small></div><button data-act="editMeuProj" data-id="${p.id}" title="Editar projeto">${ico("mais")}</button></div>
+    ${(p.links || []).length ? `<div class="mplinks">${p.links.map(l => `<a class="mplink" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer"><span><b>${esc(l.rotulo || hostDe(l.url))}</b><small>${esc(hostDe(l.url))}</small></span><i aria-hidden="true">↗</i></a>`).join("")}</div>` : `<div class="empty" style="padding:10px 0">Nenhum link ainda. Toque em ⋯ para adicionar.</div>`}</div>`).join("")}</div>
+  <div class="sum">${L.length} ${L.length === 1 ? "projeto" : "projetos"} · ${nl} ${nl === 1 ? "link salvo" : "links salvos"}</div>` : `<div class="card empty">Nenhum projeto ainda. Toque em "Novo projeto", dê um nome e salve os links dele (site, painel, GitHub…).</div>`}`;
+};
 /* ---------- Projeção de saldo ---------- */
 // Calcula, mês a mês, o que entra, o que sai (faturas separadas) e o saldo previsto em todas as contas
 function calcProjecao(n) {
@@ -1460,6 +1472,7 @@ function openForm({ title, fields, values = {}, onSave, onDelete, delLabel = "Ex
     if (f.type === "seg") return `<div class="f"><div class="seg">${opts(f).map(([k, n]) => `<button type="button" class="${val === k ? "on" : ""}" data-seg="${f.k}" data-v="${k}">${n}</button>`).join("")}</div></div>`;
     if (f.type === "emoji") return `<div class="f"><label>${f.label}</label><div class="emo-q">${[...new Set([val, ...EMOJIS])].filter(Boolean).map(e => `<button type="button" class="${val === e ? "on" : ""}" data-seg="${f.k}" data-v="${e}">${e}</button>`).join("")}<button type="button" class="emo-more" data-emo="${f.k}">🔍 Mais emojis</button></div></div>`;
     if (f.type === "foto") return `<div class="f"><label>${f.label}</label><div class="foto">${val ? `<img src="${val}" data-nota-ver alt="Nota fiscal"><div class="fb2"><button type="button" class="btn ghost" data-foto="1">📷 Trocar foto</button><button type="button" class="btn ghost" data-foto-del="1">Remover</button></div>` : `<button type="button" class="btn ghost" data-foto="1">📷 Tirar foto / anexar nota fiscal</button>`}<input type="file" accept="image/*" capture="environment" hidden data-foto-in="1"></div></div>`;
+    if (f.type === "links") { const L = Array.isArray(v[f.k]) ? v[f.k] : (v[f.k] = []); return `<div class="f"><label>${f.label}</label><div class="lks">${L.map((x, i) => `<div class="lk"><input data-lk="${i}" data-lf="rotulo" type="text" placeholder="Nome (ex.: Site)" value="${esc(x.rotulo || "")}" autocomplete="off"><input data-lk="${i}" data-lf="url" type="text" inputmode="url" placeholder="https://…" value="${esc(x.url || "")}" autocomplete="off"><button type="button" class="lkx" data-lkdel="${i}" aria-label="Remover link">×</button></div>`).join("")}</div><button type="button" class="btn ghost" data-lkadd="${f.k}">+ Adicionar link</button></div>`; }
     if (f.type === "check") return `<div class="f chk"><input type="checkbox" id="f-${f.k}" data-k="${f.k}" ${f.redraw ? "data-redraw" : ""} ${val ? "checked" : ""}><label for="f-${f.k}">${f.label}</label></div>`;
     if (f.type === "select") { const o = opts(f); if (!o.some(([k]) => k === val)) v[f.k] = o[0]?.[0] ?? ""; return `<div class="f"><label for="f-${f.k}">${f.label}</label><select id="f-${f.k}" data-k="${f.k}" ${f.redraw ? "data-redraw" : ""}>${o.map(([k, n]) => `<option value="${esc(k)}" ${v[f.k] === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`; }
     const t = f.type === "money" ? 'type="text" inputmode="decimal" placeholder="0,00"' : f.type === "number" ? 'type="number" inputmode="numeric"' : `type="${f.type || "text"}"`;
@@ -1472,9 +1485,10 @@ function openForm({ title, fields, values = {}, onSave, onDelete, delLabel = "Ex
       ${onDelete ? `<button type="button" class="btn danger" data-x="del">${delLabel}</button>` : ""}${extra ? `<button type="button" class="btn danger" data-x="extra">${extra.label}</button>` : ""}
       <span class="sp"></span><button type="button" class="btn ghost" data-x="close">Cancelar</button><button class="btn">Salvar</button></div></form></div>`;
     const form = $("form", box);
-    form.oninput = e => { const k = e.target.dataset.k; if (!k) return; v[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (e.target.hasAttribute("data-redraw")) $("#fb", box).innerHTML = body(); };
+    form.oninput = e => { if (e.target.dataset.lk != null) { const fk = fields.find(f => f.type === "links").k; v[fk][+e.target.dataset.lk][e.target.dataset.lf] = e.target.value; return; } const k = e.target.dataset.k; if (!k) return; v[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (e.target.hasAttribute("data-redraw")) $("#fb", box).innerHTML = body(); };
     form.onclick = async e => {
       const ft = e.target.closest("[data-foto],[data-foto-del],[data-nota-ver]"); if (ft) { if (ft.dataset.foto) return $("[data-foto-in]", box).click(); if (ft.dataset.fotoDel) { v.nota = ""; $("#fb", box).innerHTML = body(); return; } return verNotaImg(v.nota); }
+      const lb = e.target.closest("[data-lkadd],[data-lkdel]"); if (lb) { const fk = fields.find(f => f.type === "links").k; if (lb.dataset.lkadd) v[fk].push({ rotulo: "", url: "" }); else v[fk].splice(+lb.dataset.lkdel, 1); $("#fb", box).innerHTML = body(); const ins = [...box.querySelectorAll(".lk input")]; if (lb.dataset.lkadd && ins.length) ins[ins.length - 2].focus(); return; }
       const t = e.target.closest("[data-seg],[data-x],[data-emo]"); if (!t) { if (e.target.classList.contains("ov")) close(); return; }
       if (t.dataset.emo) return abrirEmojis(e2 => { v[t.dataset.emo] = e2; $("#fb", box).innerHTML = body(); });
       if (t.dataset.seg) { v[t.dataset.seg] = t.dataset.v; $("#fb", box).innerHTML = body(); return; }
@@ -1630,6 +1644,10 @@ function formLancarFixa(id) {
         await Promise.all(S.data.lancamentos.filter(x => x.fixaId === f.id && x.id !== l?.id && x.id !== vinc?.id).map(x => store.set("lancamentos", x.id, { ...x, categoriaId: d.categoriaId, subgrupo: d.subgrupo }))); } },
     onDelete: l ? () => store.del("lancamentos", l.id) : null, delLabel: "Apagar lançamento do mês" });
 }
+const formMeuProj = crud("meusProjetos", "oprojeto", [{ k: "nome", label: "Nome do projeto" }, { k: "descricao", label: "Descrição (opcional)" }, { k: "cor", label: "Cor", type: "color" }, { k: "links", label: "Links", type: "links" }],
+  () => ({ nome: "", descricao: "", cor: PALETA[S.data.meusProjetos.length % PALETA.length], links: [{ rotulo: "", url: "" }] }),
+  { in: o => ({ ...o, links: (o.links || []).map(l => ({ ...l })) }),
+    out: v => { if (!v.nome.trim()) return (toast("Informe o nome."), null); const ls = []; for (const l of v.links || []) { if (!(l.url || "").trim() && !(l.rotulo || "").trim()) continue; const u = urlOk(l.url); if (!u) return (toast("Link inválido: " + (l.rotulo || l.url || "sem endereço")), null); ls.push({ rotulo: (l.rotulo || "").trim(), url: u }); } return { nome: v.nome.trim(), descricao: (v.descricao || "").trim(), cor: v.cor, links: ls }; } });
 const formProjeto = crud("projetos", "oprojeto", [{ k: "nome", label: "Nome do projeto / evento" }, { k: "cliente", label: "Cliente" }, { k: "data", label: "Data do evento", type: "date" }, { k: "valor", label: "Valor do contrato (R$)", type: "money" }, { k: "status", label: "Situação", type: "select", options: [["andamento", "Em andamento"], ["concluido", "Concluído"]] }, { k: "cor", label: "Cor", type: "color" }],
   () => ({ nome: "", cliente: "", data: S.dv === "dia" ? S.dvRef : "", valor: "", status: "andamento", cor: PALETA[S.data.projetos.length % PALETA.length] }),
   { in: o => ({ ...o, valor: moneyIn(o.valor) }), out: v => v.nome.trim() ? { nome: v.nome.trim(), cliente: (v.cliente || "").trim(), data: v.data || "", valor: parseMoney(v.valor), status: v.status || "andamento", cor: v.cor } : (toast("Informe o nome do projeto."), null) },
@@ -1771,7 +1789,7 @@ const A = {
   abrirProj: d => { S.proj = d.id; $("#main").scrollTop = 0; render(); }, voltarProj: () => { S.proj = null; render(); },
   dvNav: d => { dvMover(Number(d.v)); render(); }, dvHoje: () => { S.dvRef = hoje(); render(); }, dvIr: d => { S.dvRef = d.v; render(); },
   dv: d => { S.dv = d.v; try { localStorage.setItem("mf-dv", S.dv); } catch (e) {} render(); },
-  editProj: d => formProjeto(d.id), novoMov: d => formMov(d.tipo), editMov: d => formMov(null, d.id),
+  editProj: d => formProjeto(d.id), editMeuProj: d => formMeuProj(d.id), novoMov: d => formMov(d.tipo), editMov: d => formMov(null, d.id),
   energiaAoVivo: () => { S.energiaVivo = true; $("#main").scrollTop = 0; render(); }, voltarAoVivo: () => { S.energiaVivo = false; render(); },
   abrirConta: d => { S.conta = d.id; $("#main").scrollTop = 0; render(); }, voltarConta: () => { S.conta = null; render(); }, contaAba: d => { S.contaAba = d.v; render(); }, contaGr: d => { S.contaGr = d.v; render(); },
   abrirCartao: d => { S.cartao = d.id; $("#main").scrollTop = 0; render(); }, voltarCartao: () => { S.cartao = null; render(); },
@@ -1785,7 +1803,7 @@ const A = {
   per: d => { S.per = d.v; if (ymOf(S.ref) !== S.mes) S.ref = S.mes === ymOf(hoje()) ? hoje() : `${S.mes}-01`; try { localStorage.setItem("mf-per", S.per); } catch (e) {} render(); },
   filtro: d => { S.filtro = d.v; render(); },
   aba: d => { S.aba = d.v; render(); },
-  novo: d => S.view === "objetivos" ? formObj() : S.view === "energia" ? formEnergia() : S.view === "dilcar" && !d.cartao && !d.pessoa ? (S.proj && by("projetos", S.proj) ? formMov("gasto") : formProjeto()) : formLanc(null, d.cartao || (S.view === "cartoes" && S.cartao && by("cartoes", S.cartao) ? S.cartao : undefined), d.pessoa, undefined, d.veiculo),
+  novo: d => S.view === "objetivos" ? formObj() : S.view === "energia" ? formEnergia() : S.view === "meusprojetos" ? formMeuProj() : S.view === "dilcar" && !d.cartao && !d.pessoa ? (S.proj && by("projetos", S.proj) ? formMov("gasto") : formProjeto()) : formLanc(null, d.cartao || (S.view === "cartoes" && S.cartao && by("cartoes", S.cartao) ? S.cartao : undefined), d.pessoa, undefined, d.veiculo),
   cartSub: d => { const it = itensCartoes(d.card, S.mes).filter(l => (l.emprestimo ? "__emp" : l.categoriaId || "") === d.id), c = cat(d.id), mp = new Map();
     it.forEach(l => { const k = (l.subgrupo || "").trim() || "Sem subgrupo"; mp.set(k, (mp.get(k) || 0) + l.valor); });
     const cores = ["#4a9be0", "#f29a38", "#2e9e5b", "#9c6ade", "#e0564a", "#26a69a", "#ec6fa0", "#8d6e63", "#607d8b", "#fbc02d"], rows = [...mp].sort((a, b) => b[1] - a[1]), t = total(it);
