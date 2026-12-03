@@ -7,9 +7,9 @@ service cloud.firestore {
         && request.auth.uid == 'E1AOMuAlKAcFpGqEDiI7mGbh8R62';
     }
     // Ponte do Home Assistant (usuário próprio, só pode gravar os dados de energia ao vivo e histórico)
-    // Troque PONTE_UID pelo UID do usuário "ponte" (Firebase > Authentication > Usuários)
+    // Troque uRrqxjVOoPS9Fg6sAoksmcATvqw2 pelo UID do usuário "ponte" (Firebase > Authentication > Usuários)
     match /users/E1AOMuAlKAcFpGqEDiI7mGbh8R62/{col}/{doc} {
-      allow read, write: if request.auth != null && request.auth.uid == 'PONTE_UID'
+      allow read, write: if request.auth != null && request.auth.uid == 'uRrqxjVOoPS9Fg6sAoksmcATvqw2'
         && ((col == 'config' && doc == 'energiaAoVivo') || col == 'energiaHist' || col == 'energiaDia');
     }
   }
