@@ -1,0 +1,9 @@
+services:
+  ponte-ha:
+    build: .
+    container_name: ponte-ha
+    restart: unless-stopped
+    network_mode: host      # enxerga o Home Assistant em localhost:8123
+    env_file: .env
+    environment:
+      TZ: America/Fortaleza
