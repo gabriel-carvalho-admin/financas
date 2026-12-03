@@ -199,7 +199,13 @@ def main():
                 dias.atualizar(agora, cur)
                 ultimo_hist = time.time()
         except Exception as e:  # rede fora, HA reiniciando etc.: tenta de novo no próximo ciclo
-            log("erro:", repr(e)[:300])
+            motivo = ""
+            if isinstance(e, urllib.error.HTTPError):
+                try:
+                    motivo = " | " + e.read().decode()[:200].replace("\n", " ")
+                except Exception:
+                    pass
+            log("erro:", repr(e)[:150] + motivo)
             time.sleep(15)
         time.sleep(max(1, INTERVALO - (time.time() - t0)))
 
