@@ -9,7 +9,7 @@ const firebaseConfig = {
   appId: "1:986463923028:web:741ca828cfba9bba4bf6c1"
 };
 const FB = "https://www.gstatic.com/firebasejs/10.14.1/";
-const COLS = ["contas", "cartoes", "categorias", "lancamentos", "orcamentos", "pessoas", "fixas", "projetos", "movProjeto", "energia", "config", "objetivos", "veiculos", "meusProjetos"];
+const COLS = ["contas", "cartoes", "categorias", "lancamentos", "orcamentos", "pessoas", "fixas", "projetos", "movProjeto", "energia", "energiaDia", "config", "objetivos", "veiculos", "meusProjetos"];
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 
 /* ---------- utilidades ---------- */
@@ -72,7 +72,7 @@ const CATS_PADRAO = [
 
 /* ---------- estado ---------- */
 const S = { dvRef: hoje(), dv: "todos", priv: false, menu: false, per: "mes", ref: hoje(), cartao: null, proj: null, user: null, demo: false, mes: ymOf(hoje()), view: "inicio", filtro: "todos", busca: "", aba: "despesa", carregado: false,
-  data: Object.fromEntries(COLS.map(c => [c, []])) };
+  data: { ...Object.fromEntries(COLS.map(c => [c, []])), energiaH: [] } };
 let store = null, fb = null, pend = false;
 const render = () => { if (pend) return; pend = true; const go = () => { pend = false; draw(); }; document.hidden ? setTimeout(go, 0) : requestAnimationFrame(go); };
 const by = (col, id) => S.data[col].find(x => x.id === id);
@@ -102,6 +102,7 @@ function fireStore(u) {
     prontos.add(col); if (prontos.size >= COLS.length) S.carregado = true;
     render();
   }, e => toast("Erro ao ler dados: " + e.code)));
+  F.onSnapshot(F.query(base("energiaHist"), F.orderBy("t", "desc"), F.limit(72)), snap => { S.data.energiaH = snap.docs.map(d => ({ ...d.data(), id: d.id })); render(); }, () => {});
   const lote = async (col, arr, fn) => { for (let i = 0; i < arr.length; i += 400) { const b = F.writeBatch(db); arr.slice(i, i + 400).forEach(x => fn(b, x)); await b.commit(); } };
   return {
     add: (col, o) => F.addDoc(base(col), limpo(o)).then(r => r.id),
@@ -1005,16 +1006,44 @@ function cardAoVivo() { const v = aoVivo();
   return `<div class="card clk vivo" data-act="energiaAoVivo" style="margin-bottom:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap"><span class="dot" style="background:#f5b335;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px">⚡</span>
   <div style="flex:1;min-width:180px"><b>Medição de energia ao vivo</b><div class="mut" style="font-size:13px">${v ? `${v.fresco ? '<span class="pos">● ao vivo</span>' : '<span class="mut">○ desatualizado</span>'} · atualizado ${quando(v.min)}` : "Inversor Solplanet e medidor trifásico · ainda sem conexão"}</div></div>
   ${v && v.fresco ? `<div style="display:flex;gap:18px;flex-wrap:wrap"><div><small class="mut">Solar agora</small><div class="b pos">${fW(v.solar)}</div></div><div><small class="mut">Casa agora</small><div class="b">${fW(v.casa)}</div></div><div><small class="mut">Rede</small><div class="b ${v.rede > 0 ? "neg" : "pos"}">${v.rede == null ? "—" : (v.rede > 0 ? "↘ " : "↗ ") + fW(Math.abs(v.rede))}</div></div></div>` : ""}<span class="mut" style="font-size:20px">›</span></div>`; }
+const HK = ["casa", "f1", "f2", "f3", "solar", "compra", "inj"], HP = [["h", "Hora"], ["d", "Dia"], ["s", "Semana"], ["m", "Mês"], ["a", "Ano"]];
+const segDe = ds => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+function histBuckets(p) {
+  const soma = (rows, keyFn, lblFn, n) => { const m = new Map(); rows.forEach(r => { const k = keyFn(r), o = m.get(k) || { k, casa: 0, f1: 0, f2: 0, f3: 0, solar: 0, compra: 0, inj: 0 }; HK.forEach(c => { o[c] += Number(r[c]) || 0; }); m.set(k, o); }); return [...m.values()].sort((a, b) => a.k.localeCompare(b.k)).slice(-n).map(o => ({ ...o, lbl: lblFn(o.k) })); };
+  const dias = S.data.energiaDia || [];
+  if (p === "h") return [...(S.data.energiaH || [])].sort((a, b) => a.t - b.t).slice(-24).map(r => ({ ...r, lbl: pad(new Date(r.t).getHours()) + "h" }));
+  if (p === "d") return soma(dias, r => r.id, k => dataBR(k).slice(0, 5), 30);
+  if (p === "s") return soma(dias, r => segDe(r.id), k => dataBR(k).slice(0, 5), 12);
+  if (p === "m") return soma(dias, r => r.id.slice(0, 7), k => MESES[Number(k.slice(5)) - 1].slice(0, 3), 12);
+  return soma(dias, r => r.id.slice(0, 4), k => k, 6);
+}
+function barrasKwh(b, series, empilhado) {
+  if (!b.length) return '<div class="empty">Ainda sem histórico. A ponte grava um ponto por hora.</div>';
+  const W = 360, H = 190, base = H - 24, slot = (W - 16) / b.length;
+  const tot = x => empilhado ? series.reduce((a, [k]) => a + (Number(x[k]) || 0), 0) : Math.max(...series.map(([k]) => Number(x[k]) || 0));
+  const max = Math.max(...b.map(tot), 0.1), h = v => v / max * (base - 14), bw = empilhado ? Math.min(22, slot - 4) : Math.min(12, slot / series.length - 1);
+  const barras = b.map((x, i) => { const cx = 8 + slot * i; let y = base;
+    const rs = series.map(([k, cor, n], j) => { const v = Number(x[k]) || 0, hh = h(v); if (empilhado) { y -= hh; return `<rect x="${cx + (slot - bw) / 2}" y="${y}" width="${bw}" height="${hh}" fill="${cor}"><title>${x.lbl} · ${n}: ${kwh(v)}</title></rect>`; }
+      return `<rect x="${cx + (slot - (bw + 1) * series.length) / 2 + j * (bw + 1)}" y="${base - hh}" width="${bw}" height="${hh}" rx="2" fill="${cor}"><title>${x.lbl} · ${n}: ${kwh(v)}</title></rect>`; }).join("");
+    return rs + (b.length <= 14 || i % Math.ceil(b.length / 12) === 0 ? `<text x="${cx + slot / 2}" y="${H - 8}" font-size="9" text-anchor="middle" fill="currentColor" opacity=".6">${x.lbl}</text>` : ""); }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:720px;display:block;margin:0 auto"><line x1="6" y1="${base}" x2="${W - 6}" y2="${base}" stroke="currentColor" opacity=".2"/>${barras}</svg>
+  <div class="sum" style="margin-top:4px">${series.map(([, cor, n]) => `<span><i class="lg" style="background:${cor}"></i>${n}</span>`).join("")}<span>· kWh</span></div>`;
+}
+function cardHist() { const p = S.histP || "d", b = histBuckets(p), tot = b.reduce((a, x) => a + (x.casa || 0), 0);
+  return `<div class="card" style="margin-top:14px"><div class="tools" style="margin-bottom:8px"><h3 style="flex:1;min-width:140px">Histórico de energia</h3>${HP.map(([k, n]) => `<button class="pill ${p === k ? "on" : ""}" data-act="histP" data-v="${k}">${n}</button>`).join("")}</div>
+  <h3>Consumo da casa por fase</h3>${barrasKwh(b, [["f1", "#4a9be0", "L1"], ["f2", "#7e57c2", "L2"], ["f3", "#2e9e5b", "L3"]], true)}
+  <h3 style="margin-top:14px">Solar e rede</h3>${barrasKwh(b, [["solar", "#f5b335", "Solar"], ["compra", "#d9483b", "Comprado da rede"], ["inj", "#26a69a", "Injetado na rede"]], false)}
+  <div class="mut" style="font-size:13px;margin-top:8px">Consumo da casa no período mostrado: <b>${kwh(tot)}</b></div></div>`; }
 function paginaAoVivo() { const v = aoVivo(), CAP = 20000;
   const box = (cor, sym, val, lbl, c = "") => `<div class="card stat"><span class="dot" style="background:${cor}">${sym}</span><div><div class="v ${c}">${val}</div><small>${lbl}</small></div></div>`;
   const fases = v?.fases || [], tp = fases.reduce((a, f) => a + (Number(f.w) || 0), 0);
   return `<div class="tools"><button class="pill" data-act="voltarAoVivo">‹ Energia</button><h2 style="flex:1;min-width:140px">Medição ao vivo</h2>${v ? `<span class="chip">${v.fresco ? "● ao vivo" : "○ desatualizado"} · ${quando(v.min)}</span>` : ""}</div>
   ${v ? `${v.fresco ? "" : '<div class="aviso" style="cursor:default;margin-bottom:12px">Os dados estão desatualizados (último envio ' + quando(v.min) + '). À noite o inversor desliga e o solar fica em zero; de dia, confira se a conexão está ligada.</div>'}
-  <div class="stats" style="margin-bottom:14px">${box("#f5b335", "☀", fW(v.solar), "Geração solar agora", "pos")}${box("#7e57c2", "🏠", fW(v.casa), "Consumo da casa agora")}${box(v.rede > 0 ? "#d9483b" : "#4a9be0", v.rede > 0 ? "↘" : "↗", fW(v.rede == null ? null : Math.abs(v.rede)), v.rede == null ? "Rede" : v.rede > 0 ? "Comprando da Equatorial" : "Injetando na Equatorial", v.rede > 0 ? "neg" : "pos")}${box("#2e9e5b", "∑", v.d.eHoje == null ? "—" : kwh(Number(v.d.eHoje)), "Gerado hoje")}</div>
+  <div class="stats s5" style="margin-bottom:14px">${box("#f5b335", "☀", fW(v.solar), "Geração solar agora", "pos")}${box("#7e57c2", "🏠", fW(v.casa), "Consumo da casa agora")}${box(v.rede > 0 ? "#d9483b" : "#4a9be0", v.rede > 0 ? "↘" : "↗", fW(v.rede == null ? null : Math.abs(v.rede)), v.rede == null ? "Rede" : v.rede > 0 ? "Comprando da Equatorial" : "Injetando na Equatorial", v.rede > 0 ? "neg" : "pos")}${box("#ff8f00", "⚡", fW(v.solar != null && v.casa != null ? Math.min(v.solar, v.casa) : null), "Consumo instantâneo da geração solar", "pos")}${box("#2e9e5b", "∑", v.d.eHoje == null ? "—" : kwh(Number(v.d.eHoje)), "Gerado hoje")}</div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
     <div class="card" style="text-align:center"><h3>Uso da capacidade do inversor</h3><div class="gauge-card" style="cursor:default">${gauge(v.solar == null ? 0 : v.solar / CAP * 100, "#f5b335")}<small>${fW(v.solar)} de ${fW(CAP)} (ASW20K-LT-G2 Pro)</small></div></div>
     <div class="card"><h3>Medidor trifásico por fase</h3>${fases.length ? `<div style="overflow:auto"><table><thead><tr><th>Fase</th><th>Tensão</th><th>Corrente</th><th>Potência</th></tr></thead><tbody>${fases.map((f, i) => `<tr><td>L${i + 1}</td><td>${f.v == null ? "—" : Number(f.v).toFixed(1).replace(".", ",") + " V"}</td><td>${f.a == null ? "—" : Number(f.a).toFixed(2).replace(".", ",") + " A"}</td><td class="b">${fW(Number(f.w))}</td></tr>`).join("")}</tbody><tfoot><tr><td>Total</td><td></td><td></td><td>${fW(tp)}</td></tr></tfoot></table></div>` : '<div class="empty">O medidor trifásico ainda não enviou dados.</div>'}</div>
-  </div>` : `<div class="card" style="max-width:640px"><h3>Aguardando a conexão</h3><div class="mut" style="line-height:1.55">Esta página mostra a geração solar, o consumo da casa, o que entra e sai da rede e cada fase do medidor, atualizando sozinha.<br><br>Ainda não chegou nenhuma leitura. Quando o inversor Solplanet e o medidor Tuya estiverem conectados ao app, os valores aparecem aqui.</div></div>`}`; }
+  </div>${cardHist()}` : `<div class="card" style="max-width:640px"><h3>Aguardando a conexão</h3><div class="mut" style="line-height:1.55">Esta página mostra a geração solar, o consumo da casa, o que entra e sai da rede e cada fase do medidor, atualizando sozinha.<br><br>Ainda não chegou nenhuma leitura. Quando o inversor Solplanet e o medidor Tuya estiverem conectados ao app, os valores aparecem aqui.</div></div>`}`; }
 V.energia = () => {
   if (S.energiaVivo) return paginaAoVivo();
   const rows = energiaCalc(), x = [...rows].reverse().find(r => ymOf(r.data) === S.mes), mes = `${MESES[Number(S.mes.slice(5)) - 1]} ${S.mes.slice(0, 4)}`, ini = Number(by("config", "energia")?.creditoInicial) || 0;
@@ -1683,8 +1712,8 @@ function exportarCSV() {
 }
 
 function exportarBackup() {
-  const dados = {}; COLS.forEach(c => { dados[c] = JSON.parse(JSON.stringify(S.data[c] || [])); });
-  const total = COLS.reduce((n, c) => n + dados[c].length, 0), d = hoje();
+  const dados = {}; COLS.filter(c => c !== "energiaDia").forEach(c => { dados[c] = JSON.parse(JSON.stringify(S.data[c] || [])); });
+  const total = Object.values(dados).reduce((n, v) => n + v.length, 0), d = hoje();
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: "meu-financeiro", gerado: new Date().toISOString(), dados }, null, 1)], { type: "application/json" }));
   a.download = `backup-meu-financeiro-${d}.json`; a.click(); toast(`Backup salvo: ${total} registros.`);
 }
@@ -1796,7 +1825,7 @@ const A = {
   dvNav: d => { dvMover(Number(d.v)); render(); }, dvHoje: () => { S.dvRef = hoje(); render(); }, dvIr: d => { S.dvRef = d.v; render(); },
   dv: d => { S.dv = d.v; try { localStorage.setItem("mf-dv", S.dv); } catch (e) {} render(); },
   editProj: d => formProjeto(d.id), editMeuProj: d => formMeuProj(d.id), novoMov: d => formMov(d.tipo), editMov: d => formMov(null, d.id),
-  energiaAoVivo: () => { S.energiaVivo = true; $("#main").scrollTop = 0; render(); }, voltarAoVivo: () => { S.energiaVivo = false; render(); },
+  energiaAoVivo: () => { S.energiaVivo = true; $("#main").scrollTop = 0; render(); }, voltarAoVivo: () => { S.energiaVivo = false; render(); }, histP: d => { S.histP = d.v; render(); },
   abrirConta: d => { S.conta = d.id; $("#main").scrollTop = 0; render(); }, voltarConta: () => { S.conta = null; render(); }, contaAba: d => { S.contaAba = d.v; render(); }, contaGr: d => { S.contaGr = d.v; render(); },
   abrirCartao: d => { S.cartao = d.id; $("#main").scrollTop = 0; render(); }, voltarCartao: () => { S.cartao = null; render(); },
   menu: () => { S.menu = !S.menu; render(); }, menuFechar: (d, e) => { if (e.target.classList.contains("dw-ov")) { S.menu = false; render(); } },
