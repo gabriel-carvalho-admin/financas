@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Ponte Home Assistant -> Meu Financeiro (Firestore).
+"""Ponte Home Assistant -> Jarvis Concierge / Meu Financeiro (Firestore).
 
 Lê as entidades do Home Assistant a cada poucos segundos e grava:
   users/<dono>/config/energiaAoVivo   (tela "Medição ao vivo")
   users/<dono>/energiaHist/<AAAA-MM-DD-HH>   (kWh por hora)
   users/<dono>/energiaDia/<AAAA-MM-DD>       (kWh por dia)
+E, para a aba Casa do Jarvis:
+  users/<dono>/config/casaEstados     (aparelhos do HA e o estado de cada um; grava só quando muda)
+  users/<dono>/casaComandos/<id>      (pedidos de ligar/desligar vindos do Jarvis; a ponte executa e apaga)
 Usa só a biblioteca padrão do Python. Segredos vêm do arquivo .env (nunca vão para o GitHub).
 """
-import json, os, sys, time, urllib.request, urllib.error
+import hashlib, json, os, sys, threading, time, urllib.request, urllib.error
 from datetime import datetime
 
 def env(k, d=None):
@@ -24,6 +27,17 @@ EMAIL = env("FB_EMAIL")
 SENHA = env("FB_PASSWORD")
 DONO = env("OWNER_UID", "E1AOMuAlKAcFpGqEDiI7mGbh8R62")
 INTERVALO = float(env("INTERVALO", "10"))
+# Aba Casa: tipos de aparelho que aparecem no Jarvis e o que cada um aceita
+CASA_DOMINIOS = [d.strip() for d in env("CASA_DOMINIOS", "light,switch,fan,cover,climate,lock,scene,script,input_boolean,media_player").split(",") if d.strip()]
+CASA_OCULTAR = [x.strip() for x in env("CASA_OCULTAR", "").split(",") if x.strip()]  # entidades que não devem aparecer
+COMANDO_INTERVALO = float(env("COMANDO_INTERVALO", "3"))  # segundos entre checagens de comando com a aba Casa aberta
+SERVICOS = {  # ação pedida pelo Jarvis -> serviço permitido no HA
+    "light": {"toggle", "turn_on", "turn_off"}, "switch": {"toggle", "turn_on", "turn_off"},
+    "fan": {"toggle", "turn_on", "turn_off"}, "input_boolean": {"toggle", "turn_on", "turn_off"},
+    "cover": {"open_cover", "close_cover", "stop_cover", "toggle"}, "lock": {"lock", "unlock"},
+    "climate": {"turn_on", "turn_off", "set_temperature"}, "scene": {"turn_on"}, "script": {"turn_on"},
+    "media_player": {"toggle", "media_play_pause", "turn_on", "turn_off"},
+}
 
 E = {  # entidades do Home Assistant (podem ser trocadas no .env)
     "casaW": env("E_CASA_W", "sensor.casa_potencia_total"),
@@ -134,10 +148,24 @@ def fs_gravar(caminho, campos):
     http(doc_url(caminho), {"fields": {k: para_fs(v) for k, v in campos.items()}}, "PATCH",
          {"Authorization": f"Bearer {SES.valido()}"})
 
+def fs_listar(colecao):
+    r = http(doc_url(colecao) + "?pageSize=20", cab={"Authorization": f"Bearer {SES.valido()}"})
+    return [(d["name"].rsplit("/", 1)[-1], {k: de_fs(v) for k, v in d.get("fields", {}).items()}) for d in r.get("documents", [])]
+
+def fs_apagar(caminho):
+    http(doc_url(caminho), metodo="DELETE", cab={"Authorization": f"Bearer {SES.valido()}"})
+
 # ---------- Home Assistant ----------
+ULTIMA_LISTA = []
+
 def estados():
+    global ULTIMA_LISTA
     lista = http(f"{HA_URL}/api/states", cab={"Authorization": f"Bearer {HA_TOKEN}"})
+    ULTIMA_LISTA = lista
     return {s["entity_id"]: s["state"] for s in lista}
+
+def servico_ha(dominio, servico, dados):
+    http(f"{HA_URL}/api/services/{dominio}/{servico}", dados, "POST", {"Authorization": f"Bearer {HA_TOKEN}"})
 
 def num(est, eid):
     try:
@@ -166,10 +194,92 @@ class Periodo:
             self.doc[k] = round(max(v - ini[k], 0), 4)
         fs_gravar(f"{pasta}/{self.id}", self.doc)
 
+# ---------- aba Casa do Jarvis ----------
+ACORDAR = threading.Event()  # um comando executado pede uma leitura nova dos estados
+CASA = {"hash": "", "gravado": 0}
+
+def resumo_aparelhos():
+    itens = []
+    for e in ULTIMA_LISTA:
+        eid = e.get("entity_id", "")
+        dom = eid.split(".", 1)[0]
+        if dom not in CASA_DOMINIOS or eid in CASA_OCULTAR:
+            continue
+        at = e.get("attributes", {}) or {}
+        if at.get("hidden") or e.get("state") in ("unavailable",):
+            pass  # mostra mesmo assim, o Jarvis indica "indisponível"
+        it = {"id": eid, "n": at.get("friendly_name") or eid, "s": e.get("state", "")}
+        if dom == "light" and isinstance(at.get("brightness"), (int, float)):
+            it["b"] = round(at["brightness"] / 2.55)
+        if dom == "climate":
+            for k_ha, k in (("current_temperature", "ta"), ("temperature", "tt")):
+                if isinstance(at.get(k_ha), (int, float)):
+                    it[k] = at[k_ha]
+        if dom == "cover" and isinstance(at.get("current_position"), (int, float)):
+            it["p"] = at["current_position"]
+        itens.append(it)
+    itens.sort(key=lambda x: x["id"])
+    return itens
+
+def publicar_casa(forcar=False):
+    itens = resumo_aparelhos()
+    h = hashlib.md5(json.dumps(itens, sort_keys=True).encode()).hexdigest()
+    agora = time.time()
+    if forcar or h != CASA["hash"] or agora - CASA["gravado"] > 300:  # grava quando muda (e a cada 5 min)
+        fs_gravar("config/casaEstados", {"ts": int(agora * 1000), "itens": itens})
+        CASA["hash"], CASA["gravado"] = h, agora
+
+def aba_aberta():
+    d = fs_ler("config/casaAtivo") or {}
+    return time.time() * 1000 - (d.get("ts") or 0) < 6 * 60 * 1000
+
+def executar(cmd):
+    eid, acao = str(cmd.get("id", "")), str(cmd.get("acao", ""))
+    dom = eid.split(".", 1)[0]
+    if acao not in SERVICOS.get(dom, set()) or dom not in CASA_DOMINIOS or eid in CASA_OCULTAR:
+        log("comando recusado:", eid, acao)
+        return
+    if time.time() * 1000 - (cmd.get("ts") or 0) > 120 * 1000:
+        log("comando antigo ignorado:", eid, acao)
+        return
+    dados = {"entity_id": eid}
+    if acao == "set_temperature":
+        try:
+            dados["temperature"] = float(cmd.get("valor"))
+        except (TypeError, ValueError):
+            return
+    servico_ha(dom, acao, dados)
+    log("comando:", eid, acao)
+
+def laco_comandos():
+    aberta, checado = False, 0
+    while True:
+        try:
+            if time.time() - checado > (60 if not aberta else 30):
+                aberta, checado = aba_aberta(), time.time()
+            if aberta:
+                feitos = 0
+                for doc_id, cmd in fs_listar("casaComandos"):
+                    try:
+                        executar(cmd)
+                        feitos += 1
+                    finally:
+                        fs_apagar(f"casaComandos/{doc_id}")
+                if feitos:
+                    time.sleep(0.8)
+                    ACORDAR.set()
+                time.sleep(COMANDO_INTERVALO)
+            else:
+                time.sleep(15)
+        except Exception as e:
+            log("erro nos comandos:", repr(e)[:150])
+            time.sleep(10)
+
 def main():
     horas, dias = Periodo("h"), Periodo("d")
     ultimo_hist = 0
-    log("ponte iniciada; intervalo", INTERVALO, "s")
+    log("ponte iniciada; intervalo", INTERVALO, "s; aparelhos:", ",".join(CASA_DOMINIOS))
+    threading.Thread(target=laco_comandos, daemon=True).start()
     while True:
         t0 = time.time()
         try:
@@ -189,6 +299,10 @@ def main():
                         f[k] = round(x, 2)
                 vivo["fases"].append(f)
             fs_gravar("config/energiaAoVivo", vivo)
+            try:
+                publicar_casa()
+            except Exception as e:
+                log("erro ao publicar aparelhos:", repr(e)[:150])
             if time.time() - ultimo_hist >= 60:
                 cur = {k: x for k, eid in ACUM.items() if (x := num(est, eid)) is not None}
                 faltam = [k for k in ACUM if k not in cur]
@@ -207,7 +321,8 @@ def main():
                     pass
             log("erro:", repr(e)[:150] + motivo)
             time.sleep(15)
-        time.sleep(max(1, INTERVALO - (time.time() - t0)))
+        ACORDAR.wait(max(1, INTERVALO - (time.time() - t0)))
+        ACORDAR.clear()
 
 if __name__ == "__main__":
     main()

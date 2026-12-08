@@ -6,11 +6,18 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid
         && request.auth.uid == 'E1AOMuAlKAcFpGqEDiI7mGbh8R62';
     }
-    // Ponte do Home Assistant (usuário próprio, só pode gravar os dados de energia ao vivo e histórico)
+    // Ponte do Home Assistant (usuário próprio, só pode gravar os dados de energia e o estado dos aparelhos da casa)
     // Troque uRrqxjVOoPS9Fg6sAoksmcATvqw2 pelo UID do usuário "ponte" (Firebase > Authentication > Usuários)
     match /users/E1AOMuAlKAcFpGqEDiI7mGbh8R62/{col}/{doc} {
       allow read, write: if request.auth != null && request.auth.uid == 'uRrqxjVOoPS9Fg6sAoksmcATvqw2'
-        && ((col == 'config' && doc == 'energiaAoVivo') || col == 'energiaHist' || col == 'energiaDia');
+        && ((col == 'config' && doc in ['energiaAoVivo', 'casaEstados']) || col == 'energiaHist' || col == 'energiaDia');
+    }
+    // Ponte: ler se a aba Casa do Jarvis está aberta, e ler/apagar os comandos de ligar/desligar
+    match /users/E1AOMuAlKAcFpGqEDiI7mGbh8R62/config/casaAtivo {
+      allow read: if request.auth != null && request.auth.uid == 'uRrqxjVOoPS9Fg6sAoksmcATvqw2';
+    }
+    match /users/E1AOMuAlKAcFpGqEDiI7mGbh8R62/casaComandos/{id} {
+      allow read, delete: if request.auth != null && request.auth.uid == 'uRrqxjVOoPS9Fg6sAoksmcATvqw2';
     }
   }
 }
