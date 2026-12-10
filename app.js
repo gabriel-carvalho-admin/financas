@@ -1643,7 +1643,8 @@ const formPessoa = crud("pessoas", "apessoa", [{ k: "nome", label: "Nome" }, { k
 function abrirVeiculo(id, tab = "todas") {
   const x = by("veiculos", id); if (!x) return; S.vTab = tab;
   const todas = S.data.lancamentos.filter(l => l.tipo === "despesa" && l.veiculoId === x.id).sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0)), ano = S.mes.slice(0, 4);
-  const abas = [["todas", "Todas"], ["comb", "⛽ Combustível"], ["manut", "🔧 Manutenção"], ["pneu", "🛞 Pneus"], ["outros", "Outros"]], cont = k => k === "todas" ? todas : todas.filter(l => tipoVeic(l) === k);
+  const abas = [["plano", "📋 Plano do manual"], ["todas", "Todas"], ["comb", "⛽ Combustível"], ["manut", "🔧 Manutenção"], ["pneu", "🛞 Pneus"], ["outros", "Outros"]], cont = k => k === "plano" ? [] : k === "todas" ? todas : todas.filter(l => tipoVeic(l) === k);
+  if (tab === "plano") return abrirPlano(x, todas, abas);
   const ls = cont(tab), kmDe = l => Number(l.km) > 0 ? Number(l.km).toLocaleString("pt-BR") + " km" : "";
   const box = (t, v) => `<div><small>${t}</small>${v}</div>`;
   let st = "";
@@ -1659,6 +1660,21 @@ function abrirVeiculo(id, tab = "todas") {
     ${st}<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="novo" data-veiculo="${x.id}">+ Despesa</button></div>
     ${ls.map(l => `<div class="row" data-act="editL" data-id="${l.id}">${av(cat(l.categoriaId).icone, cat(l.categoriaId).cor)}<div class="tx"><div>${esc(l.descricao)}</div><small>${dataBR(l.data)} · ${esc(l.subgrupo || cat(l.categoriaId).nome)}${kmDe(l) ? " · " + kmDe(l) : ""}${Number(l.litros) > 0 ? " · " + String(l.litros).replace(".", ",") + " L" : ""}</small></div>${l.nota ? `<button class="link" data-act="verNota" data-id="${l.id}" title="Ver nota fiscal">📎</button>` : ""}<b class="neg">${brl(l.valor)}</b></div>`).join("") || '<div class="empty">Nenhuma despesa nesta aba.</div>'}
     <div class="acts"><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`;
+}
+// Plano de manutenção do manual (manutencao.js, mesmo arquivo do Jarvis). Fica em config/manutencao: { [veiculoId]: {...} }
+function abrirPlano(x, todas, abas) {
+  $("#modal").innerHTML = `<div class="ov" data-act="fechar"><div class="modal" style="max-width:640px"><h2>${VEIC_ICO[x.tipo] || "🚗"} ${esc(x.nome)}</h2>
+    <div class="vtabs">${abas.map(([k, n]) => `<button class="${k === "plano" ? "on" : ""}" data-act="vTab" data-id="${x.id}" data-tab="${k}">${n}${k !== "plano" && (k === "todas" ? todas : todas.filter(l => tipoVeic(l) === k)).length ? ` <small>${(k === "todas" ? todas : todas.filter(l => tipoVeic(l) === k)).length}</small>` : ""}</button>`).join("")}</div>
+    <div id="mtRaiz"><div class="empty">Carregando o plano…</div></div>
+    <div class="acts"><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`;
+  import("./manutencao.js").then(M => {
+    const raiz = $("#mtRaiz"); if (!raiz) return;
+    const docM = () => { const d = { ...(S.data.config.find(c => c.id === "manutencao") || {}) }; delete d.id; return d; };
+    const ctx = { veiculo: x, cfg: docM()[x.id] || {}, despesas: todas.map(l => ({ data: l.data, km: Number(l.km) || 0, valor: l.valor, texto: [l.descricao, l.subgrupo, cat(l.categoriaId).nome].filter(Boolean).join(" ") })) };
+    const desenhar = c => { const r = $("#mtRaiz"); if (r) r.innerHTML = M.tela(c); };
+    desenhar(ctx);
+    M.ligar(raiz, ctx, async cfg => { try { await store.set("config", "manutencao", { ...docM(), [x.id]: cfg }); return true; } catch (e) { toast("Não salvou: " + (e.code || e.message)); return false; } }, desenhar);
+  }).catch(() => { const r = $("#mtRaiz"); if (r) r.innerHTML = '<div class="empty">Não deu para abrir o plano agora.</div>'; });
 }
 const VEIC_ICO = { carro: "🚗", moto: "🏍️", utilitario: "🚐", caminhao: "🚚", outro: "🚙" };
 const formVeiculo = crud("veiculos", "oveículo", [{ k: "nome", label: "Nome (ex.: Nissan March, Kombi, Palio)" }, { k: "tipo", label: "Tipo", type: "select", options: [["carro", "🚗 Carro"], ["moto", "🏍️ Moto"], ["utilitario", "🚐 Utilitário / Kombi"], ["caminhao", "🚚 Caminhão"], ["outro", "🚙 Outro"]] },
@@ -1902,7 +1918,7 @@ const A = {
   toggleL: d => { const l = by("lancamentos", d.id); store.set("lancamentos", l.id, { ...l, efetivada: !l.efetivada }); },
   orgPrevia: () => previaOrg(), orgAplicar: () => aplicarOrg(), orgDesfazer: () => desfazerOrg(),
   editVeiculo: d => formVeiculo(d.id),
-  verVeiculo: d => abrirVeiculo(d.id, d.tab || S.vTab || "todas"),
+  verVeiculo: d => abrirVeiculo(d.id, d.tab || "plano"),
   vTab: d => { S.vTab = d.tab; abrirVeiculo(d.id, d.tab); },
   editConta: d => formConta(d.id), editCartao: d => S.data.contas.length ? formCartao(d.id) : toast("Cadastre uma conta primeiro."), editCat: d => { tipoNovo = d.tipo || "despesa"; formCat(d.id); }, subNova: d => formSub(d.cat), subEdit: d => formSub(d.cat, d.n), editPessoa: d => { grupoNovo = d.grupo || "familia"; formPessoa(d.id); }, editFixa: d => S.data.contas.length ? formFixa(d.id) : toast("Cadastre uma conta primeiro."), lancarFixa: d => formLancarFixa(d.id), editOrc: d => formOrc(d.id),
   pagar: d => { const c = by("cartoes", d.id), valor = fatTotal(c.id, S.mes);
