@@ -1100,10 +1100,22 @@ function cardCiclo() {
       ${box(p && p.saldo >= 0 ? "#2e9e5b" : "#f29a38", "±", p ? (p.saldo >= 0 ? "+" : "−") + K(Math.abs(p.saldo)) : "—", p && p.saldo < 0 ? "Falta prevista (injetado − consumido)" : "Sobra de créditos prevista", p ? (p.saldo >= 0 ? "pos" : "neg") : "")}</div>`}
     <div class="sum" style="justify-content:flex-start">Última fatura${a.de ? ` (${dataBR(a.de).slice(0, 5)} a ${dataBR(a.ate).slice(0, 5)}${a.dias ? `, ${a.dias} dias` : ""})` : ""}: consumiu <b>${K(a.consumido)}</b> · injetou <b>${K(a.injetado)}</b>${a.valor ? ` · <b>${brl(a.valor)}</b>` : ""}${a.credito != null ? ` · créditos ${K(a.credito)}` : ""}</div></div>`;
 }
-function formEnergia(id) {
+// Link de um toque para lançar uma fatura já preenchida: ?energia=data:AAAA-MM-DD,consumido:1151,injetado:2067,eqIni:...,proxLeitura:...,creditoFatura:...,valor:666.90
+// Abre a tela Energia com o formulário preenchido; nada é gravado até você tocar em Salvar.
+let PRE_ENERGIA = (() => { const q = new URLSearchParams(location.search).get("energia"); if (!q) return null;
+  const o = {}; q.split(",").forEach(p => { const [k, v] = p.split(":"); if (["data", "eqIni", "proxLeitura"].includes(k) && /^\d{4}-\d{2}-\d{2}$/.test(v)) o[k] = v; else if (["consumido", "injetado", "creditoFatura", "valor"].includes(k) && isFinite(+v)) o[k] = moneyIn(+v); }); return o.data ? o : null; })();
+function abrirPreEnergia() {
+  if (!PRE_ENERGIA || !(S.carregado || S.demo)) return;
+  const pre = PRE_ENERGIA; PRE_ENERGIA = null;
+  history.replaceState(null, "", location.pathname + location.hash);
+  S.view = "energia"; S.mes = ymOf(pre.data); render();
+  const ja = S.data.energia.find(e => dataLeit(e) === pre.data);
+  setTimeout(() => { if (ja) { formEnergia(ja.id, pre); toast("Já existia um lançamento nesse dia: conferi os campos com a fatura. Toque em Salvar."); } else { formEnergia(null, pre); toast("Fatura preenchida. Confira e toque em Salvar."); } }, 300);
+}
+function formEnergia(id, pre) {
   const o = by("energia", id), n = v => v ? moneyIn(v) : "", hj = ymOf(hoje()) === S.mes ? hoje() : `${S.mes}-01`;
   openForm({ title: o ? "Editar leitura de energia" : "Nova leitura de energia",
-    values: o ? { data: dataLeit(o), eqIni: o.eqIni || "", proxLeitura: o.proxLeitura || "", consumido: n(o.consumido), injetado: n(o.injetado), gerAcum: n(o.gerAcum), solData: o.solData || "", gerado: n(o.gerado), solIni: o.solIni || "", medAcum: n(o.medAcum), medData: o.medData || "", medidor: n(o.medidor), medIni: o.medIni || "", creditoFatura: o.creditoFatura === "" || o.creditoFatura == null ? "" : moneyIn(o.creditoFatura) || "0", valor: n(o.valor), anexo: o.anexo || "" } : { data: hj },
+    values: { ...(o ? { data: dataLeit(o), eqIni: o.eqIni || "", proxLeitura: o.proxLeitura || "", consumido: n(o.consumido), injetado: n(o.injetado), gerAcum: n(o.gerAcum), solData: o.solData || "", gerado: n(o.gerado), solIni: o.solIni || "", medAcum: n(o.medAcum), medData: o.medData || "", medidor: n(o.medidor), medIni: o.medIni || "", creditoFatura: o.creditoFatura === "" || o.creditoFatura == null ? "" : moneyIn(o.creditoFatura) || "0", valor: n(o.valor), anexo: o.anexo || "" } : { data: hj }), ...(pre || {}) },
     fields: [{ k: "data", label: "Data deste lançamento (na fatura: a data da leitura atual)", type: "date" },
       { type: "titulo", label: "Equatorial — preencha só quando chegar a fatura" }, { k: "consumido", label: "Energia consumida da rede no período (kWh)", type: "money" }, { k: "injetado", label: "Energia injetada na rede no período (kWh)", type: "money" }, { k: "eqIni", label: "Data da leitura anterior da fatura (opcional — se vazio, usa a fatura anterior)", type: "date" }, { k: "proxLeitura", label: "Próxima leitura (vem na fatura)", type: "date" }, { k: "anexo", label: "Fatura ou foto do relógio da Equatorial (PDF até 700 KB ou imagem)", type: "anexo" },
       { type: "titulo", label: "Solplanet (inversor)" }, { k: "gerAcum", label: "Geração total acumulada que aparece no app (kWh)", type: "money" }, { k: "solData", label: "Dia em que você olhou (se vazio, a data do lançamento)", type: "date" },
@@ -1413,7 +1425,7 @@ ${cardTemas()}
 
 /* ---------- desenho ---------- */
 function draw() {
-  const root = $("#root");
+  const root = $("#root"); if (PRE_ENERGIA) setTimeout(abrirPreEnergia, 0);
   if (S.carregado || S.demo) sincronizarNotas(by("config", "notas"), true);
   sincronizarTema(); animarVista();
   if (!S.user && !S.demo) return;
