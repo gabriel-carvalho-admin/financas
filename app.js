@@ -975,18 +975,33 @@ function energiaNo(segs, a, b) {
   }
   return { v: r2(tot), fora, usados: segs.filter(x => x.fim > a && x.ini < b) };
 }
+// Geração e consumo da casa pela ponte do Home Assistant (energiaDia), quando não há leitura manual da Solplanet / medidor no período.
+// Dias [a, b): o leiturista passa de manhã, então o dia da leitura conta para o período novo. Dias sem dado viram média dos que têm.
+function ponteNo(k, a, b) {
+  const ds = (S.data.energiaDia || []).filter(d => d.id >= a && d.id < b && Number(d[k]) > 0); if (!ds.length) return null;
+  const dias = diasEntre(a, b), v = ds.reduce((s, d) => s + Number(d[k]), 0);
+  return { v: Math.round(v * dias / ds.length), cobertos: ds.length, dias, parcial: ds.length < dias };
+}
 function energiaCalc() {
   let estoque = Number(by("config", "energia")?.creditoInicial) || 0;
   const sol = segFonte("gerAcum", "gerado", "solData", "solIni"), med = segFonte("medAcum", "medidor", "medData", "medIni");
+  let tarAnt = null, tgdAnt = null;
   return segEquatorial().map(q => {
     const e = by("energia", q.id), cons = e.consumido || 0, inj = e.injetado || 0, g = energiaNo(sol.segs, q.ini, q.fim), mm = energiaNo(med.segs, q.ini, q.fim);
-    const ger = g ? g.v : null, direto = g ? r2(ger - inj) : null, casa = g ? r2(cons + direto) : null, saldoMes = r2(inj - cons), antes = estoque;
+    const pg = g ? null : ponteNo("solar", q.ini, q.fim), pm = mm ? null : ponteNo("casa", q.ini, q.fim);
+    const ger = g ? g.v : pg ? pg.v : null, direto = ger != null ? r2(ger - inj) : null, casa = direto != null ? r2(cons + direto) : null, saldoMes = r2(inj - cons), antes = estoque;
     const usados = saldoMes < 0 ? Math.min(antes, -saldoMes) : 0, pagar = saldoMes < 0 ? r2(-saldoMes - usados) : 0;
     estoque = r2(Math.max(0, antes + saldoMes));
     const informado = e.creditoFatura !== "" && e.creditoFatura != null; if (informado) estoque = Number(e.creditoFatura) || 0;
     const exato = (r, sg) => r && r.fora === 0 && r.usados.length === 1 && r.usados[0].ini === q.ini && r.usados[0].fim === q.fim;
-    return { e, data: q.fim, de: q.ini, dias: q.dias, estimado: q.estimado, cons, inj, ger, g, gerAj: !!g && !exato(g), mm, medAj: !!mm && !exato(mm), solLeit: sol.leituras, medLeit: med.leituras,
-      direto, casa, saldoMes, usados: r2(usados), pagar, estoque, informado, med: mm ? mm.v : null, dif: mm && g ? r2(mm.v - casa) : null,
+    // Economia com o solar (R$): energia usada na hora × tarifa + energia compensada × (tarifa − parcela GD2 que ainda é cobrada)
+    const tar = Number(e.tarifa) || tarAnt, tgd = Number(e.tarifaGD) || tgdAnt; if (tar) tarAnt = tar; if (tgd) tgdAnt = tgd;
+    const compensado = r2(cons - pagar), medV = mm ? mm.v : pm ? pm.v : null;
+    const econ = tar ? r2(Math.max(0, direto ?? 0) * tar + compensado * (tar - (tgd || 0))) : null;
+    const casaRef = casa ?? medV, semSolar = tar && casaRef > 0 ? r2(casaRef * tar + (Number(e.cip) || 0)) : null;
+    return { e, ponteGer: !!pg, ponteMed: !!pm, data: q.fim, de: q.ini, dias: q.dias, estimado: q.estimado, cons, inj, ger, g, gerAj: !!g && !exato(g), mm, medAj: !!mm && !exato(mm), solLeit: sol.leituras, medLeit: med.leituras,
+      direto, casa, saldoMes, usados: r2(usados), pagar, estoque, informado, med: medV, dif: medV != null && casa != null ? r2(medV - casa) : null,
+      pg, pm, tar, tgd, compensado, econ, semSolar,
       pAuto: ger > 0 ? direto / ger * 100 : 0, pSolar: casa > 0 ? direto / casa * 100 : 0 };
   });
 }
@@ -1052,23 +1067,26 @@ V.energia = () => {
   const falta = n => n === 0 ? "nenhuma leitura lançada ainda" : "só há 1 leitura acumulada; o cálculo começa quando você lançar a próxima";
   const aj = (r, nome, n) => !r ? `<div><span>${nome}: ${falta(n)}</span><b>—</b></div>` : (r.usados.length ? r.usados.map(sg => `<div><span>${nome}: ${sg.acum ? `de ${kwh(sg.de).replace(" kWh", "")} para ${kwh(sg.ate)}` : `${kwh(sg.v)}`} entre ${dataBR(sg.ini).slice(0, 5)} e ${dataBR(sg.fim).slice(0, 5)} (${sg.dias} dias${sg.estimado ? ", início estimado" : ""}) = ${kwh(sg.v)} · ${kwh(sg.taxa)}/dia</span><b></b></div>`).join("") : `<div><span>${nome}: nenhuma leitura cai dentro deste período; usei a média diária da leitura mais próxima</span><b></b></div>`) + `<div><span>${nome} nos ${x.dias} dias da Equatorial${r.fora ? ` (${r.fora} ${r.fora === 1 ? "dia estimado" : "dias estimados"})` : ""}</span><b>${kwh(r.v)}</b></div>`;
   const pd = (r, v) => v == null ? "—" : kwh(v / (r.dias || 1));
+  const econAno = r2(rows.filter(r => r.data.slice(0, 4) === S.mes.slice(0, 4) && r.econ != null).reduce((a, r) => a + r.econ, 0));
   const lanc = [...S.data.energia].sort((a, b) => dataLeit(b).localeCompare(dataLeit(a)));
-  return `<div class="tools"><h2 style="flex:1">Energia</h2><button class="btn" data-act="editEnergia">Nova leitura</button><button class="btn ghost" data-act="energiaIni">Créditos iniciais</button></div>
+  return `<div class="tools"><h2 style="flex:1">Energia</h2><button class="btn" data-act="editEnergia">Nova leitura</button><button class="btn ghost" data-act="lerFatura" title="Lê a fatura da Equatorial (PDF ou foto) e preenche a leitura">📄 Ler fatura</button><button class="btn ghost" data-act="energiaIni">Créditos iniciais</button><input type="file" id="enFatura" accept="application/pdf,image/*" hidden></div>
   ${cardAoVivo()}
   ${cardCiclo()}
-  ${x ? `<div class="sum" style="justify-content:flex-start;margin:0 2px 12px"><span>Período da Equatorial: <b>${dataBR(x.de)} a ${dataBR(x.data)}</b> (${x.dias} dias${x.estimado ? " — início estimado em 30 dias; edite e informe a data da leitura anterior" : ""})</span>${x.casa != null ? `<span>média da casa: <b>${kwh(x.dias > 0 ? x.casa / x.dias : 0)}/dia</b></span>` : ""}</div>
-  <div class="stats s5" style="margin-bottom:14px">
-    ${box("#f5b335", "☀", K(x.ger), "Gerado (Solplanet)", "", x.ger == null ? '<span class="chip">aguardando a próxima leitura</span>' : x.gerAj ? '<span class="chip">ajustado ao período da Equatorial</span>' : "")}
+  ${cardExpira(rows)}
+  ${x ? `<div class="sum" style="justify-content:flex-start;margin:0 2px 12px"><span>Período da Equatorial: <b>${dataBR(x.de)} a ${dataBR(x.data)}</b> (${x.dias} dias${x.estimado ? " — início estimado em 30 dias; edite e informe a data da leitura anterior" : ""})</span>${x.casa != null ? `<span>média da casa: <b>${kwh(x.dias > 0 ? x.casa / x.dias : 0)}/dia</b></span>` : ""}${econAno ? `<span>economia do solar em ${S.mes.slice(0, 4)}: <b class="pos">${brl(econAno)}</b></span>` : ""}${x.ponteGer || x.ponteMed ? '<span class="mut">geração/consumo da casa pela ponte do Home Assistant</span>' : ""}</div>
+  <div class="stats s4" style="margin-bottom:14px">
+    ${box("#f5b335", "☀", K(x.ger), x.ponteGer ? "Gerado (pela ponte)" : "Gerado (Solplanet)", "", x.ger == null ? '<span class="chip">aguardando a próxima leitura</span>' : x.ponteGer ? `<span class="chip">${x.pg.cobertos}/${x.pg.dias} dias</span>` : x.gerAj ? '<span class="chip">ajustado ao período da Equatorial</span>' : "")}
     ${box("#2e9e5b", "⚡", K(x.direto), "Solar usado na hora", x.direto == null ? "" : x.direto < 0 ? "neg" : "pos", x.direto == null ? "" : `<span class="chip">${x.pAuto.toFixed(0)}% do que foi gerado</span>`)}
     ${box("#4a9be0", "↗", kwh(x.inj), "Injetado na Equatorial")}
     ${box("#d9483b", "↘", kwh(x.cons), "Consumido da Equatorial")}
     ${box("#7e57c2", "🏠", K(x.casa), "Consumo da casa (calculado)", "", x.casa == null ? "" : `<span class="chip">${x.pSolar.toFixed(0)}% veio do solar</span>`)}
     ${box(x.saldoMes >= 0 ? "#2e9e5b" : "#f29a38", "±", (x.saldoMes >= 0 ? "+" : "−") + kwh(Math.abs(x.saldoMes)), x.saldoMes >= 0 ? "Créditos adicionados no período" : "Faltou no período (injetado − consumido)", x.saldoMes >= 0 ? "pos" : "neg", x.saldoMes < 0 ? `<span class="chip">usou ${kwh(x.usados)} do estoque${x.pagar > 0 ? " · " + kwh(x.pagar) + " sem crédito" : ""}</span>` : "")}
     ${box("#3b7ddd", "🔋", kwh(x.estoque), "Estoque de créditos na Equatorial", "", x.informado ? '<span class="chip">valor informado da fatura</span>' : "")}
+    ${box("#2e9e5b", "💰", x.econ == null ? "—" : brl(x.econ), "Economia do solar", x.econ == null ? "" : "pos", x.econ == null ? '<span class="chip">falta a tarifa</span>' : x.semSolar ? `<span class="chip">sem solar ≈ ${brl(Math.round(x.semSolar))}</span>` : "")}
   </div>
   ${x.direto != null && x.direto < 0 ? '<div class="aviso ruim" style="cursor:default">O injetado ficou maior que o gerado neste período, o que não é possível. Confira as datas e os valores da Solplanet.</div>' : ""}
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start;margin-bottom:14px">
-    <div class="card"><h3>Conferência com o medidor privado</h3>${x.med != null && x.casa != null ? `<div class="leg"><div style="border:0"><span>Medidor privado no período da Equatorial</span><b>${kwh(x.med)}</b></div><div><span>Calculado: rede (${kwh(x.cons)}) + solar usado na hora (${kwh(x.direto)})</span><b>${kwh(x.casa)}</b></div>
+    <div class="card"><h3>Conferência com o medidor privado${x.ponteMed ? ` <span class="chip">pela ponte · ${x.pm.cobertos} de ${x.pm.dias} dias</span>` : ""}</h3>${x.med != null && x.casa != null ? `<div class="leg"><div style="border:0"><span>Medidor privado no período da Equatorial</span><b>${kwh(x.med)}</b></div><div><span>Calculado: rede (${kwh(x.cons)}) + solar usado na hora (${kwh(x.direto)})</span><b>${kwh(x.casa)}</b></div>
       <div><span>Diferença (medidor − calculado)</span><b class="${Math.abs(x.dif) > Math.max(5, x.casa * 0.03) ? "neg" : "pos"}">${x.dif >= 0 ? "+" : "−"}${kwh(Math.abs(x.dif))}${x.casa ? ` (${(x.dif / x.casa * 100).toFixed(1).replace(".", ",")}%)` : ""}</b></div>
       <div><span>Solar usado na hora segundo o medidor (medidor − rede)</span><b>${kwh(r2(x.med - x.cons))}</b></div></div>
       <div class="sum" style="justify-content:flex-start">${Math.abs(x.dif) > Math.max(5, x.casa * 0.03) ? "A diferença passou de 3%. Enquanto houver dias estimados isso é esperado; tende a diminuir com mais leituras." : "As medições batem (diferença de até 3%)."}</div>` : x.med != null ? `<div class="leg"><div style="border:0"><span>Medidor privado no período da Equatorial</span><b>${kwh(x.med)}</b></div><div><span>Solar usado na hora segundo o medidor (medidor − rede)</span><b>${kwh(r2(x.med - x.cons))}</b></div></div><div class="sum" style="justify-content:flex-start">Falta a geração da Solplanet para fechar a conferência.</div>` : `<div class="empty">Medidor privado: ${falta(x.medLeit)}.</div>`}</div>
@@ -1077,11 +1095,42 @@ V.energia = () => {
   </div>` : `<div class="card empty" style="margin-bottom:14px">Nenhuma fatura da Equatorial lançada em ${mes.toLowerCase()}. Estoque de créditos até aqui: <b>${kwh(estoqueAtual)}</b>.</div>`}
   <div class="card" style="margin-bottom:14px"><h3>Comparação entre períodos (média por dia)</h3>${rows.length ? graficoEnergia(rows) + `<div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Leitura</th><th>Dias</th><th>Gerado/dia</th><th>Usado na hora/dia</th><th>Injetado/dia</th><th>Consumido rede/dia</th><th>Casa/dia</th><th>Medidor/dia</th></tr></thead><tbody>
     ${[...rows].reverse().map(r => `<tr class="click" data-act="editEnergia" data-id="${r.e.id}"><td>${dataBR(r.data)}</td><td>${r.dias}</td><td>${pd(r, r.ger)}</td><td>${pd(r, r.direto)}</td><td>${pd(r, r.inj)}</td><td>${pd(r, r.cons)}</td><td class="b">${pd(r, r.casa)}</td><td>${pd(r, r.med)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Lance uma fatura da Equatorial para começar.</div>'}</div>
-  <div class="card" style="margin-bottom:14px"><h3>Histórico (totais do período da Equatorial)</h3>${rows.length ? `<div style="overflow:auto"><table><thead><tr><th>Data da leitura</th><th>Dias</th><th>Gerado</th><th>Usado na hora</th><th>Injetado</th><th>Consumido rede</th><th>Casa (calc.)</th><th>Medidor</th><th>Diferença</th><th>Créditos do período</th><th>Estoque</th></tr></thead><tbody>
-    ${[...rows].reverse().map(r => `<tr class="click" data-act="editEnergia" data-id="${r.e.id}"><td>${dataBR(r.data)}</td><td>${r.dias}</td><td>${K(r.ger)}${r.gerAj ? " ~" : ""}</td><td>${K(r.direto)}</td><td>${kwh(r.inj)}</td><td>${kwh(r.cons)}</td><td>${K(r.casa)}</td><td>${K(r.med)}${r.medAj ? " ~" : ""}</td><td>${r.dif == null ? "—" : (r.dif >= 0 ? "+" : "−") + kwh(Math.abs(r.dif))}</td><td class="${cls(r.saldoMes)}">${(r.saldoMes >= 0 ? "+" : "−") + kwh(Math.abs(r.saldoMes))}</td><td class="b">${kwh(r.estoque)}${r.informado ? " *" : ""}</td></tr>`).join("")}</tbody></table></div>
+  <div class="card" style="margin-bottom:14px"><h3>Histórico (totais do período da Equatorial)</h3>${rows.length ? `<div style="overflow:auto"><table><thead><tr><th>Data da leitura</th><th>Dias</th><th>Gerado</th><th>Usado na hora</th><th>Injetado</th><th>Consumido rede</th><th>Casa (calc.)</th><th>Medidor</th><th>Diferença</th><th>Créditos do período</th><th>Estoque</th><th>Economia</th></tr></thead><tbody>
+    ${[...rows].reverse().map(r => `<tr class="click" data-act="editEnergia" data-id="${r.e.id}"><td>${dataBR(r.data)}</td><td>${r.dias}</td><td>${K(r.ger)}${r.gerAj ? " ~" : ""}</td><td>${K(r.direto)}</td><td>${kwh(r.inj)}</td><td>${kwh(r.cons)}</td><td>${K(r.casa)}</td><td>${K(r.med)}${r.medAj ? " ~" : ""}</td><td>${r.dif == null ? "—" : (r.dif >= 0 ? "+" : "−") + kwh(Math.abs(r.dif))}</td><td class="${cls(r.saldoMes)}">${(r.saldoMes >= 0 ? "+" : "−") + kwh(Math.abs(r.saldoMes))}</td><td class="b">${kwh(r.estoque)}${r.informado ? " *" : ""}</td><td class="pos">${r.econ == null ? "—" : brl(r.econ)}</td></tr>`).join("")}</tbody></table></div>
     <div class="sum">~ valor ajustado ao período da Equatorial · * estoque informado por você a partir da fatura · créditos iniciais: ${kwh(ini)}.</div>` : '<div class="empty">Nenhuma fatura lançada.</div>'}</div>
   <div class="card"><h3>Leituras lançadas</h3>${lanc.map(e => `<div class="row" data-act="editEnergia" data-id="${e.id}"><div class="tx"><div>${dataBR(dataLeit(e))}</div><small>${[temEq(e) ? `Equatorial: consumiu ${kwh(e.consumido || 0)}, injetou ${kwh(e.injetado || 0)}` : "", e.gerAcum ? `Solplanet acumulado: ${kwh(e.gerAcum)}${e.solData && e.solData !== dataLeit(e) ? " em " + dataBR(e.solData).slice(0, 5) : ""}` : e.gerado ? `Solplanet no período: ${kwh(e.gerado)}` : "", e.medAcum ? `Medidor acumulado: ${kwh(e.medAcum)}${e.medData && e.medData !== dataLeit(e) ? " em " + dataBR(e.medData).slice(0, 5) : ""}` : e.medidor ? `Medidor no período: ${kwh(e.medidor)}` : ""].filter(Boolean).join(" · ") || "sem valores"}</small></div>${e.anexo?.dados ? `<button class="link" data-act="abrirAnexoEn" data-id="${e.id}" title="Abrir ${esc(e.anexo.nome)}">📎</button>` : ""}<span class="link">editar</span></div>`).join("") || '<div class="empty">Toque em "Nova leitura" para registrar a primeira.</div>'}</div>`;
 };
+// Créditos a vencer: cada kWh de crédito vale 60 meses (Lei 14.300). A fatura informa quanto expira e em que mês.
+function cardExpira(rows) {
+  const e = [...S.data.energia].filter(e => Number(e.expirar) > 0 && /^\d{4}-\d{2}$/.test(e.expirarRef || "")).sort((a, b) => dataLeit(b).localeCompare(dataLeit(a)))[0]; if (!e) return "";
+  const [ay, am] = hoje().split("-").map(Number), [ey, em] = e.expirarRef.split("-").map(Number), meses = (ey - ay) * 12 + (em - am), mesNome = `${MESES[em - 1].toLowerCase()} de ${ey}`;
+  const ult = rows.slice(-6).filter(r => r.dias > 0), media = ult.length ? r2(ult.reduce((a, r) => a + r.saldoMes / r.dias * 30, 0) / ult.length) : null, est = rows.length ? rows[rows.length - 1].estoque : null;
+  const cor = meses <= 3 ? "#d9483b" : meses <= 12 ? "#f29a38" : "#3b7ddd";
+  const ritmo = media == null ? "" : media >= 0 ? `Nos últimos ${ult.length} período${ult.length > 1 ? "s" : ""} sobraram em média <b>${kwh(Math.round(media))} por mês</b>, então o estoque${est != null ? ` (${kwh(est)})` : ""} só cresce e os créditos mais antigos tendem a vencer sem uso. Para aproveitar: usar mais energia em casa (ar-condicionado, aquecimento, carro elétrico) ou pedir à Equatorial para mandar parte dos créditos para outra unidade no seu nome.` : `Nos últimos ${ult.length} período${ult.length > 1 ? "s" : ""} faltaram em média <b>${kwh(Math.round(-media))} por mês</b>, que saem do estoque${est != null ? `: no ritmo atual ele dura cerca de <b>${Math.round(est / -media)} meses</b>` : ""}.`;
+  return `<div class="card" style="margin-bottom:14px;border-left:4px solid ${cor}"><div class="tools" style="margin-bottom:6px"><h3 style="flex:1;min-width:180px">⏳ Créditos a vencer</h3><span class="chip">segundo a fatura de ${dataBR(dataLeit(e))}</span></div>
+    <div style="font-size:15px;margin-bottom:6px"><b>${kwh(Number(e.expirar))}</b> expiram em <b>${mesNome}</b> ${meses < 0 ? '<span class="chip neg">já venceram</span>' : `<span class="chip">${meses === 0 ? "este mês" : `em ${meses} ${meses === 1 ? "mês" : "meses"}`}</span>`}</div>
+    <div class="mut" style="font-size:13px;line-height:1.5">Cada crédito vale 60 meses a partir do mês em que foi gerado; os mais antigos são usados primeiro. ${ritmo}</div></div>`;
+}
+async function lerFatura(arq) {
+  let fat;
+  try { fat = await import("./fatura.js"); } catch { return toast("Não consegui abrir o leitor de faturas. Confira a internet."); }
+  try {
+    toast("Lendo a fatura… (foto leva uns 20 segundos)");
+    let passo = 0; const linhas = await fat.lerArquivo(arq, pc => { if (pc >= passo + 34) { passo = pc; toast(`Lendo a foto… ${pc}%`); } }), f = fat.analisarFatura(linhas);
+    if (!f.data || (f.consumido == null && f.injetado == null)) { toast("Não achei a data da leitura e os kWh nessa fatura. Tente o PDF ou uma foto mais nítida."); return; }
+    const pre = { data: f.data };
+    if (f.eqIni) pre.eqIni = f.eqIni; if (f.proxLeitura) pre.proxLeitura = f.proxLeitura;
+    for (const k of ["consumido", "injetado", "valor", "cip", "expirar"]) if (f[k] != null) pre[k] = moneyIn(f[k]) || "0";
+    if (f.creditoFatura != null) pre.creditoFatura = moneyIn(f.creditoFatura) || "0";
+    if (f.tarifa) pre.tarifa = tTx(f.tarifa); if (f.tarifaGD) pre.tarifaGD = tTx(f.tarifaGD);
+    if (f.expirarRef) pre.expirarRef = f.expirarRef.slice(5) + "/" + f.expirarRef.slice(0, 4);
+    try { pre.anexo = await lerAnexo(arq); } catch (er) { toast(er.message); }
+    S.mes = ymOf(f.data); render();
+    const ja = S.data.energia.find(e => dataLeit(e) === f.data);
+    formEnergia(ja ? ja.id : null, pre);
+    toast(ja ? "Já havia uma leitura nesse dia: atualizei os campos com a fatura. Confira e toque em Salvar." : "Fatura lida. Confira os campos e toque em Salvar.");
+  } catch (er) { console.error(er); toast("Não consegui ler a fatura: " + (er.message || er)); }
+}
 // Ciclo atual da fatura (ciclo.js, mesmo cálculo da aba Casa do Jarvis). O leiturista passa de manhã, entre 7h e 9h.
 let CICLO = null; import("./ciclo.js").then(m => { CICLO = m; render(); }).catch(() => {});
 function cardCiclo() {
@@ -1112,21 +1161,25 @@ function abrirPreEnergia() {
   const ja = S.data.energia.find(e => dataLeit(e) === pre.data);
   setTimeout(() => { if (ja) { formEnergia(ja.id, pre); toast("Já existia um lançamento nesse dia: conferi os campos com a fatura. Toque em Salvar."); } else { formEnergia(null, pre); toast("Fatura preenchida. Confira e toque em Salvar."); } }, 300);
 }
+const tTx = x => Number(x) > 0 ? String(x).replace(".", ",") : "", tNum = s => { const n = parseFloat(String(s ?? "").trim().replace(",", ".")); return isFinite(n) && n > 0 && n < 10 ? n : ""; };
+const refIso = s => { const m = /^\s*(\d{1,2})\/(\d{4})\s*$/.exec(s || ""); return m && +m[1] >= 1 && +m[1] <= 12 ? `${m[2]}-${pad(+m[1])}` : ""; };
 function formEnergia(id, pre) {
   const o = by("energia", id), n = v => v ? moneyIn(v) : "", hj = ymOf(hoje()) === S.mes ? hoje() : `${S.mes}-01`;
   openForm({ title: o ? "Editar leitura de energia" : "Nova leitura de energia",
-    values: { ...(o ? { data: dataLeit(o), eqIni: o.eqIni || "", proxLeitura: o.proxLeitura || "", consumido: n(o.consumido), injetado: n(o.injetado), gerAcum: n(o.gerAcum), solData: o.solData || "", gerado: n(o.gerado), solIni: o.solIni || "", medAcum: n(o.medAcum), medData: o.medData || "", medidor: n(o.medidor), medIni: o.medIni || "", creditoFatura: o.creditoFatura === "" || o.creditoFatura == null ? "" : moneyIn(o.creditoFatura) || "0", valor: n(o.valor), anexo: o.anexo || "" } : { data: hj }), ...(pre || {}) },
+    values: { ...(o ? { data: dataLeit(o), eqIni: o.eqIni || "", proxLeitura: o.proxLeitura || "", consumido: n(o.consumido), injetado: n(o.injetado), gerAcum: n(o.gerAcum), solData: o.solData || "", gerado: n(o.gerado), solIni: o.solIni || "", medAcum: n(o.medAcum), medData: o.medData || "", medidor: n(o.medidor), medIni: o.medIni || "", creditoFatura: o.creditoFatura === "" || o.creditoFatura == null ? "" : moneyIn(o.creditoFatura) || "0", valor: n(o.valor), tarifa: tTx(o.tarifa), tarifaGD: tTx(o.tarifaGD), cip: n(o.cip), expirar: n(o.expirar), expirarRef: o.expirarRef ? o.expirarRef.slice(5) + "/" + o.expirarRef.slice(0, 4) : "", anexo: o.anexo || "" } : { data: hj }), ...(pre || {}) },
     fields: [{ k: "data", label: "Data deste lançamento (na fatura: a data da leitura atual)", type: "date" },
       { type: "titulo", label: "Equatorial — preencha só quando chegar a fatura" }, { k: "consumido", label: "Energia consumida da rede no período (kWh)", type: "money" }, { k: "injetado", label: "Energia injetada na rede no período (kWh)", type: "money" }, { k: "eqIni", label: "Data da leitura anterior da fatura (opcional — se vazio, usa a fatura anterior)", type: "date" }, { k: "proxLeitura", label: "Próxima leitura (vem na fatura)", type: "date" }, { k: "anexo", label: "Fatura ou foto do relógio da Equatorial (PDF até 700 KB ou imagem)", type: "anexo" },
       { type: "titulo", label: "Solplanet (inversor)" }, { k: "gerAcum", label: "Geração total acumulada que aparece no app (kWh)", type: "money" }, { k: "solData", label: "Dia em que você olhou (se vazio, a data do lançamento)", type: "date" },
       { type: "titulo", label: "Medidor privado" }, { k: "medAcum", label: "Número acumulado que aparece no medidor (kWh)", type: "money" }, { k: "medData", label: "Dia em que você olhou (se vazio, a data do lançamento)", type: "date" },
       { type: "titulo", label: "Alternativa: se você só tem o valor do período" }, { k: "gerado", label: "Solplanet — gerado só no período (kWh)", type: "money" }, { k: "solIni", label: "Solplanet — desde que dia (opcional)", type: "date" }, { k: "medidor", label: "Medidor — consumo só no período (kWh)", type: "money" }, { k: "medIni", label: "Medidor — desde que dia (opcional)", type: "date" },
-      { type: "titulo", label: "Opcional" }, { k: "creditoFatura", label: "Saldo de créditos que veio na fatura (kWh)", type: "money" }, { k: "valor", label: "Valor da conta (R$)", type: "money" }],
+      { type: "titulo", label: "Opcional" }, { k: "creditoFatura", label: "Saldo de créditos que veio na fatura (kWh)", type: "money" }, { k: "valor", label: "Valor da conta (R$)", type: "money" },
+      { type: "titulo", label: "Tarifas e créditos (vêm na fatura; o \"📄 Ler fatura\" preenche)" }, { k: "tarifa", label: "Tarifa com tributos (R$/kWh) — \"Preço unit.\" do consumo", placeholder: "0,922667", inputmode: "decimal" }, { k: "tarifaGD", label: "Parcela ainda cobrada na energia compensada (R$/kWh, GD2)", placeholder: "0,317003", inputmode: "decimal" }, { k: "cip", label: "Iluminação pública — Cip (R$)", type: "money" }, { k: "expirar", label: "Créditos a expirar (kWh)", type: "money" }, { k: "expirarRef", label: "Mês em que expiram (MM/AAAA)", placeholder: "05/2029", inputmode: "numeric" }],
     onSave: async v => { if (!/^\d{4}-\d{2}-\d{2}$/.test(v.data || "")) { toast("Informe a data do lançamento."); return false; }
       const outro = S.data.energia.find(e => dataLeit(e) === v.data && e.id !== o?.id); if (outro) { toast("Já existe um lançamento nessa data. Toque nele em Leituras lançadas para editar."); return false; }
       for (const [a, b, nome] of [[v.eqIni, v.data, "Equatorial"], [v.solIni, v.solData || v.data, "Solplanet"], [v.medIni, v.medData || v.data, "medidor"]]) if (a && a >= b) { toast(`Na parte ${nome}, a data inicial precisa ser antes da final.`); return false; }
       if (v.proxLeitura && v.proxLeitura <= v.data) { toast("A próxima leitura precisa ser depois da data desta leitura."); return false; }
-      const d = { data: v.data, mes: ymOf(v.data), eqIni: v.eqIni || "", proxLeitura: v.proxLeitura || "", consumido: parseMoney(v.consumido), injetado: parseMoney(v.injetado), gerAcum: parseMoney(v.gerAcum), gerado: parseMoney(v.gerado), solData: v.solData || "", solIni: v.solIni || "", medAcum: parseMoney(v.medAcum), medidor: parseMoney(v.medidor), medData: v.medData || "", medIni: v.medIni || "", creditoFatura: String(v.creditoFatura ?? "").trim() === "" ? "" : parseMoney(v.creditoFatura), valor: parseMoney(v.valor), anexo: v.anexo || "" };
+      const d = { data: v.data, mes: ymOf(v.data), eqIni: v.eqIni || "", proxLeitura: v.proxLeitura || "", consumido: parseMoney(v.consumido), injetado: parseMoney(v.injetado), gerAcum: parseMoney(v.gerAcum), gerado: parseMoney(v.gerado), solData: v.solData || "", solIni: v.solIni || "", medAcum: parseMoney(v.medAcum), medidor: parseMoney(v.medidor), medData: v.medData || "", medIni: v.medIni || "", creditoFatura: String(v.creditoFatura ?? "").trim() === "" ? "" : parseMoney(v.creditoFatura), valor: parseMoney(v.valor), tarifa: tNum(v.tarifa), tarifaGD: tNum(v.tarifaGD), cip: parseMoney(v.cip), expirar: parseMoney(v.expirar), expirarRef: refIso(v.expirarRef), anexo: v.anexo || "" };
+      if (String(v.expirarRef || "").trim() && !d.expirarRef) { toast("Informe o mês dos créditos a expirar como MM/AAAA."); return false; }
       if (!temEq(d) && !d.gerAcum && !d.gerado && !d.medAcum && !d.medidor) { toast("Preencha pelo menos um valor."); return false; }
       o ? await store.set("energia", o.id, d) : await store.add("energia", d); },
     onDelete: o ? () => store.del("energia", o.id) : null });
@@ -1560,7 +1613,7 @@ function openForm({ title, fields, values = {}, onSave, onDelete, delLabel = "Ex
     if (f.type === "links") { const L = Array.isArray(v[f.k]) ? v[f.k] : (v[f.k] = []); return `<div class="f"><label>${f.label}</label><div class="lks">${L.map((x, i) => `<div class="lk"><input data-lk="${i}" data-lf="rotulo" type="text" placeholder="Nome (ex.: Site)" value="${esc(x.rotulo || "")}" autocomplete="off"><input data-lk="${i}" data-lf="url" type="text" inputmode="url" placeholder="https://…" value="${esc(x.url || "")}" autocomplete="off"><button type="button" class="lkx" data-lkdel="${i}" aria-label="Remover link">×</button></div>`).join("")}</div><button type="button" class="btn ghost" data-lkadd="${f.k}">+ Adicionar link</button></div>`; }
     if (f.type === "check") return `<div class="f chk"><input type="checkbox" id="f-${f.k}" data-k="${f.k}" ${f.redraw ? "data-redraw" : ""} ${val ? "checked" : ""}><label for="f-${f.k}">${f.label}</label></div>`;
     if (f.type === "select") { const o = opts(f); if (!o.some(([k]) => k === val)) v[f.k] = o[0]?.[0] ?? ""; return `<div class="f"><label for="f-${f.k}">${f.label}</label><select id="f-${f.k}" data-k="${f.k}" ${f.redraw ? "data-redraw" : ""}>${o.map(([k, n]) => `<option value="${esc(k)}" ${v[f.k] === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`; }
-    const t = f.type === "money" ? 'type="text" inputmode="decimal" placeholder="0,00"' : f.type === "number" ? 'type="number" inputmode="numeric"' : `type="${f.type || "text"}"`;
+    const t = f.type === "money" ? 'type="text" inputmode="decimal" placeholder="0,00"' : f.type === "number" ? 'type="number" inputmode="numeric"' : `type="${f.type || "text"}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ""}${f.inputmode ? ` inputmode="${f.inputmode}"` : ""}`;
     const dl = f.list ? opts({ options: f.list }) : null;
     return `<div class="f"><label for="f-${f.k}">${f.label}</label><input id="f-${f.k}" data-k="${f.k}" ${t} value="${esc(val)}" autocomplete="off" ${dl ? `list="dl-${f.k}"` : ""}>${dl ? `<datalist id="dl-${f.k}">${dl.map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}</div>`;
   }).join("");
@@ -1931,7 +1984,7 @@ const A = {
     ${porGrupoHtml("Entradas", rec, "pos")}${porGrupoHtml("Despesas", des, "neg")}${tr.length ? `<div class="sec">Transferências</div>${tr.map(linha).join("")}` : ""}${ls.length ? "" : '<div class="empty">Nenhum lançamento neste dia.</div>'}
     <div class="acts"><button class="btn" data-act="novoDia" data-d="${d.d}">+ Lançamento neste dia</button><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`; },
   novoDia: d => formLanc(null, undefined, undefined, d.d),
-  editEnergia: d => formEnergia(d.id), abrirAnexoEn: d => abrirAnexo(by("energia", d.id)?.anexo),
+  editEnergia: d => formEnergia(d.id), lerFatura: () => { const i = $("#enFatura"); if (!i) return; i.value = ""; i.onchange = () => i.files[0] && lerFatura(i.files[0]); i.click(); }, abrirAnexoEn: d => abrirAnexo(by("energia", d.id)?.anexo),
   energiaIni: () => openForm({ title: "Créditos iniciais na Equatorial", values: { v: moneyIn(Number(by("config", "energia")?.creditoInicial) || 0) }, fields: [{ k: "v", label: "Saldo de créditos antes do primeiro mês lançado (kWh)", type: "money" }],
     onSave: v => store.set("config", "energia", { ...(by("config", "energia") || {}), creditoInicial: parseMoney(v.v) }) }),
   selModo: () => { S.sel = S.sel ? null : new Set(); render(); },
