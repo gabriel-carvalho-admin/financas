@@ -189,15 +189,24 @@ def achar(est, eid):
             log("entidade voltou:", eid)
         return eid
     dom, _, oid = eid.partition(".")
-    palavras = _base(oid).split("_")
+    palavras = oid.split("_")
+
+    def bate(c, fim):  # o nome (com ou sem o "_2" do HA) termina igual
+        o = c.split(".", 1)[1]
+        return any(x == fim or x.endswith("_" + fim) for x in {o, _base(o)})
+
     for n in (4, 3, 2):  # tenta do fim mais específico para o mais curto
         if len(palavras) < n:
             continue
         fim = "_".join(palavras[-n:])
         achados = sorted(c for c, v in est.items() if c != eid and c.startswith(dom + ".")
-                         and (_base(c.split(".", 1)[1]) == fim or _base(c.split(".", 1)[1]).endswith("_" + fim))
-                         and _float(v) is not None)
-        if len(achados) == 1 or (achados and n >= 3):
+                         and bate(c, fim) and _float(v) is not None)
+        if len(achados) > 1:  # mais de um candidato: não adivinha, mantém o do .env e avisa
+            if TROCAS.get(eid) != tuple(achados):
+                log("entidade sumiu e há mais de uma parecida:", eid, "->", ", ".join(achados), "(escolha no .env)")
+                TROCAS[eid] = tuple(achados)
+            return eid
+        if len(achados) == 1:
             if TROCAS.get(eid) != achados[0]:
                 log("entidade trocada:", eid, "->", achados[0], "(ponha no .env para fixar)")
                 TROCAS[eid] = achados[0]
