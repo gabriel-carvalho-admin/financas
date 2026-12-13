@@ -167,11 +167,54 @@ def estados():
 def servico_ha(dominio, servico, dados):
     http(f"{HA_URL}/api/services/{dominio}/{servico}", dados, "POST", {"Authorization": f"Bearer {HA_TOKEN}"})
 
-def num(est, eid):
+def _float(v):
     try:
-        return float(est.get(eid))
+        return float(v)
     except (TypeError, ValueError):
         return None
+
+def _base(oid):  # tira o "_2", "_3" que o HA põe quando um aparelho é readicionado
+    partes = oid.split("_")
+    while len(partes) > 1 and partes[-1].isdigit():
+        partes.pop()
+    return "_".join(partes)
+
+TROCAS = {}  # entidade do .env -> entidade nova achada no HA (ex.: dongle do inversor readicionado)
+
+def achar(est, eid):
+    """Se a entidade sumiu ou ficou indisponível (ex.: dongle do inversor readicionado no HA com outro nome),
+    procura a equivalente pelo fim do nome (ex.: ..._energy_produced_today) e usa ela."""
+    if _float(est.get(eid)) is not None:
+        if TROCAS.pop(eid, None):
+            log("entidade voltou:", eid)
+        return eid
+    dom, _, oid = eid.partition(".")
+    palavras = oid.split("_")
+
+    def bate(c, fim):  # o nome (com ou sem o "_2" do HA) termina igual
+        o = c.split(".", 1)[1]
+        return any(x == fim or x.endswith("_" + fim) for x in {o, _base(o)})
+
+    for n in (4, 3, 2):  # tenta do fim mais específico para o mais curto
+        if len(palavras) < n:
+            continue
+        fim = "_".join(palavras[-n:])
+        achados = sorted(c for c, v in est.items() if c != eid and c.startswith(dom + ".")
+                         and bate(c, fim) and _float(v) is not None)
+        if len(achados) > 1:  # mais de um candidato: não adivinha, mantém o do .env e avisa
+            if TROCAS.get(eid) != tuple(achados):
+                log("entidade sumiu e há mais de uma parecida:", eid, "->", ", ".join(achados), "(escolha no .env)")
+                TROCAS[eid] = tuple(achados)
+            return eid
+        if len(achados) == 1:
+            if TROCAS.get(eid) != achados[0]:
+                log("entidade trocada:", eid, "->", achados[0], "(ponha no .env para fixar)")
+                TROCAS[eid] = achados[0]
+            return achados[0]
+    return eid
+
+def num(est, eid):
+    return _float(est.get(achar(est, eid)))
 
 # ---------- histórico por hora e por dia ----------
 class Periodo:
