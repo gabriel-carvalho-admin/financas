@@ -167,11 +167,45 @@ def estados():
 def servico_ha(dominio, servico, dados):
     http(f"{HA_URL}/api/services/{dominio}/{servico}", dados, "POST", {"Authorization": f"Bearer {HA_TOKEN}"})
 
-def num(est, eid):
+def _float(v):
     try:
-        return float(est.get(eid))
+        return float(v)
     except (TypeError, ValueError):
         return None
+
+def _base(oid):  # tira o "_2", "_3" que o HA põe quando um aparelho é readicionado
+    partes = oid.split("_")
+    while len(partes) > 1 and partes[-1].isdigit():
+        partes.pop()
+    return "_".join(partes)
+
+TROCAS = {}  # entidade do .env -> entidade nova achada no HA (ex.: dongle do inversor readicionado)
+
+def achar(est, eid):
+    """Se a entidade sumiu ou ficou indisponível (ex.: dongle do inversor readicionado no HA com outro nome),
+    procura a equivalente pelo fim do nome (ex.: ..._energy_produced_today) e usa ela."""
+    if _float(est.get(eid)) is not None:
+        if TROCAS.pop(eid, None):
+            log("entidade voltou:", eid)
+        return eid
+    dom, _, oid = eid.partition(".")
+    palavras = _base(oid).split("_")
+    for n in (4, 3, 2):  # tenta do fim mais específico para o mais curto
+        if len(palavras) < n:
+            continue
+        fim = "_".join(palavras[-n:])
+        achados = sorted(c for c, v in est.items() if c != eid and c.startswith(dom + ".")
+                         and (_base(c.split(".", 1)[1]) == fim or _base(c.split(".", 1)[1]).endswith("_" + fim))
+                         and _float(v) is not None)
+        if len(achados) == 1 or (achados and n >= 3):
+            if TROCAS.get(eid) != achados[0]:
+                log("entidade trocada:", eid, "->", achados[0], "(ponha no .env para fixar)")
+                TROCAS[eid] = achados[0]
+            return achados[0]
+    return eid
+
+def num(est, eid):
+    return _float(est.get(achar(est, eid)))
 
 # ---------- histórico por hora e por dia ----------
 class Periodo:
