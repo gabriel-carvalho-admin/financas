@@ -1516,8 +1516,12 @@ const PAINEL_NOME = { resumo: "Resumo (saldo, receitas, despesas)", saldo: "Sald
 const slugW = t => nrm(t).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const wId = n => n.id === "cfixas" ? "fixas" : n.matches(".stats") ? "resumo" : n.matches("[data-k=saldo]") ? "saldo" : slugW(n.querySelector("h3")?.childNodes[0]?.textContent || "painel");
 const wNome = (id, n) => PAINEL_NOME[id] || n?.querySelector("h3")?.childNodes[0]?.textContent.trim() || id;
-const layoutP = () => by("config", "painel") || {};
-function salvarPainel(patch) { const l = { ...layoutP() }; delete l.id; return store.set("config", "painel", { ...l, ...patch }); }
+// Temas com "painel" têm layout próprio (guardado à parte), para não mexer no layout que você montou no tema Padrão.
+const painelChave = () => { const t = temaAtivo(); return t?.painel ? "painel-" + t.id : "painel"; };
+const layoutP = () => { const t = temaAtivo(), s = by("config", painelChave()) || {}; if (!t?.painel) return s;
+  const vazio = v => !v || (Array.isArray(v) ? !v.length : !Object.keys(v).length), r = { ...s };
+  for (const k of ["ordem", "w", "h", "oculto"]) if (vazio(s[k]) && t.painel[k]) r[k] = t.painel[k]; return r; };
+function salvarPainel(patch) { const l = { ...layoutP() }; delete l.id; return store.set("config", painelChave(), { ...l, ...patch }); }
 function painel(main) {
   const dash = $(".dash", main); if (!dash) return;
   const nodes = [...$$(".dash > .card, .dash > .c-side > *, .dash > .c-main > .stats, .dash > .c-main > .card, .dash > .c-main > .grid > *", main)];
@@ -1888,7 +1892,71 @@ const SAAS_CSS = PRO_CSS.replace(/#4b3fd6/gi, "#6366f1").replace(/#8b83ff/gi, "#
  + ".btn,.fab,.seg button,.tabs button,.side button,.row{transition:transform .25s cubic-bezier(.34,1.56,.64,1),background .15s,box-shadow .15s,filter .15s}.btn:active,.fab:active,.seg button:active,.tabs button:active{transform:scale(.95)}.row:active{transform:scale(.995)}"
  + ".skl-w{font-size:0}.skl{display:grid!important;grid-template-columns:repeat(4,1fr);gap:14px}.skl i{height:96px;border-radius:20px;background:linear-gradient(90deg,var(--soft) 25%,var(--line) 50%,var(--soft) 75%);background-size:200% 100%;animation:mfShimmer 1.3s linear infinite}.skl i.g{grid-column:span 2;height:180px}@media (max-width:700px){.skl{grid-template-columns:1fr 1fr}}"
  + ".gantt{display:grid;grid-template-columns:minmax(90px,150px) 1fr auto;gap:6px 10px;align-items:center;font-size:12px}.gantt .gh{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;color:var(--mut);font-size:10px;text-align:center}.gantt .gb{position:relative;height:18px;border-radius:9px;background:var(--soft);overflow:hidden}.gantt .gb i{position:absolute;top:0;bottom:0;border-radius:9px;background:color-mix(in srgb,var(--pri) 30%,transparent)}.gantt .gb i b{position:absolute;inset:0 auto 0 0;border-radius:9px;background:var(--pri)}.gantt .gn2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gantt .gv{color:var(--mut);font-variant-numeric:tabular-nums}body.mf-anim .gantt .gb i{transform-origin:left;animation:mfGrowX .8s cubic-bezier(.2,.8,.2,1) both}";
-const TEMAS_PRONTOS = [{ id: "saas", nome: "SaaS Premium (bento)", graf: true, curvas: true, contar: true, semEntrada: true, saas: true,
+const MINHAS_CSS = `
+body{font-family:'Open Sans','Noto Sans','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;font-size:13px;letter-spacing:0}
+h2{font-size:20px;font-weight:600;letter-spacing:-.015em}
+#app{grid-template-columns:52px minmax(0,1fr);grid-template-rows:54px minmax(0,1fr)}
+.top{background:var(--card);border-bottom:1px solid var(--line);padding:0 18px;gap:8px;box-shadow:none}
+.logo span{font-weight:600;font-size:17px;letter-spacing:-.025em;color:#1d2b4a}.logo span b{color:var(--pri);font-weight:600}html.dark .logo span{color:var(--ink)}
+.mes{background:var(--card);border:1px solid var(--line);height:30px;box-shadow:none}.mes button{width:28px;height:28px;font-size:15px}.mes .lbl{min-width:96px;font-size:12px;font-weight:500}
+.fab{width:30px;height:30px;font-size:20px;background:var(--pri);box-shadow:none}
+.side{background:var(--card);border-right:1px solid var(--line);padding:8px 0;gap:2px}.side button{width:34px;height:34px;border-radius:9px;color:#7b8aa3}.side button:hover{background:var(--soft)}.side button.on{background:color-mix(in srgb,var(--pri) 12%,transparent);color:var(--pri)}.side .ico{width:17px;height:17px;stroke-width:1.7}
+main{padding:14px 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(20,40,80,.04);padding:14px 16px}
+.card>h3{font-size:12px;font-weight:500;color:var(--mut)}
+.card>h3 .link,.link{font-size:11.5px;color:var(--pri)}
+.grid,.dash,.dash .c-main,.dash .c-side,.stats{gap:12px}
+.dash{grid-template-columns:250px minmax(0,1fr) 330px}
+.tl{gap:16px;padding-left:24px}.tl:before{border-left:2px solid var(--line)}
+.tl div:before{width:11px;height:11px;border:2px solid var(--pri);background:var(--card)}.tl div:first-child:before{background:var(--pri)}.tl div:last-child:before{border-color:#b6c1d3}
+.tl .v{font-size:12.5px;font-weight:700}.tl .now .v{font-size:15px}.tl small{font-size:10.5px}
+.saldoc{grid-template-columns:1fr}.saldoc .sgf{display:none}.stat svg,.stat .spk{display:none}
+.dash2>.wd[data-w=resumo]{position:relative;margin-top:20px}.dash2>.wd[data-w=resumo]:before{content:"Visão geral";position:absolute;top:-19px;left:2px;font-size:11.5px;font-weight:600;color:var(--mut)}.dash2{gap:12px}
+.dash .c-main>.stats{position:relative;margin-top:22px}
+.dash .c-main>.stats:before{content:"Visão geral";position:absolute;top:-20px;left:2px;font-size:11.5px;font-weight:600;color:var(--mut)}
+.stat{padding:12px 14px;align-items:center}.stat .dot{width:30px;height:30px;font-size:14px}
+.stat .v{font-size:14px;font-weight:700;letter-spacing:-.01em}.stat small{font-size:10.5px}
+.chip{background:transparent;padding:0;margin-top:3px;font-size:10px;font-weight:600;color:#2f9e5b}
+.bar{font-size:11px;gap:10px}.bar .n{color:var(--mut)}.bar .t{height:11px;min-width:30px;font-size:8.5px;padding-right:5px;border-radius:2px 6px 6px 2px}
+th{font-size:11px;font-weight:600;color:var(--mut)}td{font-size:12px}
+.seg{background:var(--soft);border:0;border-radius:99px;padding:3px}.seg button{border-radius:99px;font-size:12px;height:28px;padding:0 14px}.stat small.mut{display:none}.seg button.on{background:var(--pri);color:#fff}
+.row{border-radius:10px}.row:hover{background:var(--soft)}
+.btn:not(.ghost):not(.danger){background:var(--pri);color:#fff;border-radius:9px}
+.modal{border-radius:16px}
+@media(max-width:1100px){.dash{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  .top{background:var(--pri);color:#fff;border:0;padding:10px 12px 6px;padding-top:calc(10px + env(safe-area-inset-top));flex-wrap:nowrap;gap:4px}
+  html.dark .top{background:#17315c}
+  .top .logo,.top .sp,.top .hb[data-w]{display:none}
+  .top .hb{color:#fff;opacity:.95}
+  .mes{margin:0 auto;background:transparent;border:0;color:#fff}.mes button{color:#fff;font-size:20px}.mes button:hover{background:rgba(255,255,255,.16)}.mes .lbl{font-size:15px;font-weight:600;min-width:120px}
+  main{padding:0 12px 14px;background:var(--bg)}
+  main:has(.dash2),main:has(.dash){background:linear-gradient(var(--pri),var(--pri)) top/100% 196px no-repeat local,var(--bg)}
+  html.dark main:has(.dash2),html.dark main:has(.dash){background:linear-gradient(#17315c,#17315c) top/100% 196px no-repeat local,var(--bg)}
+  main:has(.dash2) .pertop,main:has(.dash) .pertop{margin:2px 0 10px}.pertop .mut{display:none}
+  .pertop .seg{background:rgba(255,255,255,.2);width:100%}.pertop .seg button{flex:1;color:#fff}.pertop .seg button.on{background:#fff;color:var(--pri)}
+  .dash,.dash2{gap:10px}.dash2>.wd{order:9}.dash2>.wd[data-w=saldo]{order:1}.dash2>.wd[data-w=contas]{order:2}.dash2>.wd[data-w=ranking-de-categorias]{order:3}.dash2>.wd[data-w=resumo]{order:4;margin-top:0}.dash2>.wd[data-w=resumo]:before{display:none}
+  .dash2{margin-top:0}
+  .dash>.card:first-child,.dash2>.wd[data-w=saldo]{padding:16px 10px 12px;box-shadow:0 6px 18px rgba(10,40,100,.18)}
+  .tl{display:flex;position:relative;padding:0;gap:0;justify-content:space-between}
+  .tl:before{left:16%;right:16%;top:5px;bottom:auto;border-left:0;border-top:2px solid var(--line)}
+  .tl div{flex:1;text-align:center;padding-top:18px}.tl div:before{left:calc(50% - 6px);top:-1px}
+  .tl .v{font-size:12.5px}.tl .now .v{font-size:17px}
+  .card{padding:12px 14px;border-radius:12px}
+  .stats{grid-template-columns:1fr 1fr;gap:10px}
+  .bot{background:var(--card);border-top:1px solid var(--line);position:relative;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  .bot button{color:#7b8aa3}.bot button.on{background:transparent;color:var(--pri)}
+  .bot .fab{position:absolute;right:14px;top:-62px;margin:0;width:48px;height:48px;font-size:28px;box-shadow:0 6px 16px rgba(31,111,224,.45)}
+}
+`;
+const TEMAS_PRONTOS = [{ id: "minhasfinancas", nome: "Minhas Finanças (igual ao app)", graf: true, curvas: true, contar: true, semEntrada: true, minhas: true,
+  claro: { "--bg": "#f3f5f9", "--card": "#ffffff", "--ink": "#1e293b", "--mut": "#6b7a90", "--line": "#e6eaf1", "--soft": "#f1f4f9", "--pri": "#1f6fe0", "--ok": "#2f9e5b", "--bad": "#e0483a", "--warn": "#f5a524", "--shadow": "0 1px 2px rgba(20,40,80,.04)" },
+  escuro: { "--bg": "#0e141d", "--card": "#172030", "--ink": "#e8eef8", "--mut": "#8fa0b8", "--line": "#26324a", "--soft": "#1d2940", "--pri": "#4f93f0", "--shadow": "0 1px 3px rgba(0,0,0,.45)" },
+  painel: { ordem: ["saldo", "ranking-de-categorias", "orcamentos-de-despesas", "resumo", "despesas-por-recorrencia", "contas", "a-pagar-e-a-receber", "analise-personalizada", "fixas", "cartoes-de-credito", "evolucao-das-despesas", "ultimas-despesas", "receitas-x-despesas", "receitas-por-categoria", "a-receber-de-pessoas-e-empresas", "objetivos"],
+    w: { saldo: 3, "ranking-de-categorias": 5, "orcamentos-de-despesas": 4, resumo: 8, "despesas-por-recorrencia": 4, contas: 8, "a-pagar-e-a-receber": 4, "analise-personalizada": 12, fixas: 4, "cartoes-de-credito": 4, "evolucao-das-despesas": 4, "ultimas-despesas": 4, "receitas-x-despesas": 4, "receitas-por-categoria": 4, "a-receber-de-pessoas-e-empresas": 4, objetivos: 4 }, h: {}, oculto: [] },
+  css: MINHAS_CSS },
+{ id: "saas", nome: "SaaS Premium (bento)", graf: true, curvas: true, contar: true, semEntrada: true, saas: true,
   claro: { "--bg": "#f8fafc", "--card": "#ffffff", "--ink": "#0f172a", "--mut": "#64748b", "--line": "#e2e8f0", "--soft": "#f1f5f9", "--pri": "#6366f1", "--ok": "#10b981", "--bad": "#ef4444", "--warn": "#f59e0b", "--shadow": "0 1px 2px rgba(15,23,42,.05)" },
   escuro: { "--bg": "#0f172a", "--card": "#1e293b", "--ink": "#f1f5f9", "--mut": "#94a3b8", "--line": "#334155", "--soft": "#273449", "--pri": "#818cf8", "--shadow": "0 1px 3px rgba(0,0,0,.45)" },
   css: SAAS_CSS },
@@ -1928,7 +1996,7 @@ function temaInicial() {
   } catch (e) {}
 }
 temaInicial();
-const sincronizarTema = () => { if (!(S.carregado || S.demo)) return; const t = temaAtivo(); document.body.classList.toggle("mf-curvas", !!t?.curvas); document.body.classList.toggle("mf-contar", !!t?.contar); document.body.classList.toggle("mf-saas", !!t?.saas); const g = !!(t?.graf || temasSalvos().graficos); aplicarTema(t || g ? { ...(t || {}), graf: g } : null); };
+const sincronizarTema = () => { if (!(S.carregado || S.demo)) return; const t = temaAtivo(); document.body.classList.toggle("mf-curvas", !!t?.curvas); document.body.classList.toggle("mf-contar", !!t?.contar); document.body.classList.toggle("mf-saas", !!t?.saas); document.body.classList.toggle("mf-minhas", !!t?.minhas); const g = !!(t?.graf || temasSalvos().graficos); aplicarTema(t || g ? { ...(t || {}), graf: g } : null); };
 async function salvarTemas(o) { await store.set("config", "temas", { lista: temasSalvos().lista || [], ativo: temasSalvos().ativo || "", graficos: !!temasSalvos().graficos, ...o }); }
 const cardTemas = () => { const at = temasSalvos().ativo || "", linha = (id, nome, sub, del) => `<div class="row" data-act="tema" data-id="${esc(id)}"><div class="tx"><div>${esc(nome)}</div><small>${esc(sub)}</small></div>${del ? `<button class="btn danger" data-act="temaDel" data-id="${esc(id)}">Excluir</button>` : ""}<span class="ck ${at === id || (!at && id === "padrao") ? "on" : ""}">✓</span></div>`;
   return `<div class="card" style="max-width:520px;margin-bottom:14px"><h3>Aparência e animações</h3>
@@ -2090,7 +2158,7 @@ const A = {
     try { await store.addMany("lancamentos", novos); PAR = null; $("#modal").innerHTML = ""; toast(`${novos.length} parcelas criadas.`); } catch (err) { par.salvando = false; toast("Não foi possível criar: " + (err.code || err.message)); } },
   edPainel: () => { S.edPainel = !S.edPainel; render(); },
   wHide: d => salvarPainel({ oculto: [...new Set([...(layoutP().oculto || []), d.id])] }), wShow: d => salvarPainel({ oculto: (layoutP().oculto || []).filter(x => x !== d.id) }),
-  wReset: () => store.set("config", "painel", { ordem: [], w: {}, h: {}, oculto: [] }),
+  wReset: () => store.set("config", painelChave(), { ordem: [], w: {}, h: {}, oculto: [] }),
   wMove: d => { const ids = [...$$(".dash2 .wd")].map(n => n.dataset.w), i = ids.indexOf(d.id), j = i + Number(d.d); if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; salvarPainel({ ordem: [...ids, ...(layoutP().ordem || []).filter(x => !ids.includes(x))] }); },
   fechar2: (d, e) => { if (d.force || e.target.classList.contains("ov")) $("#modal2").innerHTML = ""; }, verNota: d => { const l = by("lancamentos", d.id); if (l?.nota) verNotaImg(l.nota, l.descricao); },
   fechar: (d, e) => { if (d.force || e.target.classList.contains("ov")) { $("#modal").innerHTML = ""; IMP = null; } },
