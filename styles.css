@@ -374,4 +374,6 @@ td.lkc{cursor:pointer}td.lkc:hover{background:var(--soft)}
 
 .anx{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.anx-n{flex:1 1 100%;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 
-.dash2>.wd{align-self:stretch}.dash2 .stats>.card,.dash2 .stats>.stat{align-self:stretch}.dash2>.wd.card{display:flex;flex-direction:column}.dash2>.wd.card>:last-child:not(h3){flex:0 1 auto}
+.dash2>.wd{align-self:stretch}.dash2 .stats>.card,.dash2 .stats>.stat{align-self:stretch}
+.saldoc{grid-template-columns:minmax(200px,260px) minmax(0,1fr)}.saldoc .sgf svg{width:100%;height:auto;max-height:260px}
+@media(max-width:720px){.saldoc{grid-template-columns:1fr}}
