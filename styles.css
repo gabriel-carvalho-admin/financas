@@ -377,3 +377,5 @@ td.lkc{cursor:pointer}td.lkc:hover{background:var(--soft)}
 .dash2>.wd{align-self:stretch}.dash2 .stats>.card,.dash2 .stats>.stat{align-self:stretch}
 .saldoc{grid-template-columns:minmax(200px,260px) minmax(0,1fr)}.saldoc .sgf svg{width:100%;height:auto;max-height:260px}
 @media(max-width:720px){.saldoc{grid-template-columns:1fr}}
+
+.linhas{align-items:stretch!important;gap:12px}.linhas>*{align-self:stretch!important}

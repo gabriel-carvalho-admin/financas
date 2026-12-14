@@ -758,10 +758,18 @@ function gantt() {
 }
 let ROMOS = [];
 function empacotar() { ROMOS.forEach(o => o.disconnect()); ROMOS = [];
-  document.querySelectorAll("main .rgrid, main .grid:not(.cc):not(.pgrp):not(.dash):not(.rgrid)").forEach(g => { const kids = [...g.children].filter(k => !k.matches(".vazio,.empty")); if (kids.length < 3 && !g.matches(".rgrid")) return; g.classList.add("mosaico");
-    const gap = parseFloat(getComputedStyle(g).columnGap) || 14, ajusta = () => { if (!g.isConnected) return; kids.forEach(c => { c.style.gridRowEnd = ""; }); kids.forEach(c => { c.style.gridRowEnd = "span " + Math.max(1, Math.ceil((c.offsetHeight + gap) / 8)); }); };
+  // Mesma organização do Início: cards da mesma linha com a mesma altura e linha sempre completa (sem buracos).
+  document.querySelectorAll("main .rgrid").forEach(g => { const kids = [...g.children]; g.classList.add("mosaico");
+    const gap = parseFloat(getComputedStyle(g).columnGap) || 12, ajusta = () => { if (!g.isConnected) return; kids.forEach(c => { c.style.gridRowEnd = ""; }); kids.forEach(c => { c.style.gridRowEnd = "span " + Math.max(1, Math.ceil((c.offsetHeight + gap) / 8)); }); };
     ajusta(); requestAnimationFrame(ajusta); setTimeout(ajusta, 450);
-    let raf = 0; const ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(ajusta); }); kids.forEach(k => ro.observe(k)); ROMOS.push(ro); }); }
+    let raf = 0; const ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(ajusta); }); kids.forEach(k => ro.observe(k)); ROMOS.push(ro); });
+  document.querySelectorAll("main .cc, main .grid:not(.pgrp):not(.dash):not(.dash2):not(.stats):not(.rgrid)").forEach(g => { const kids = [...g.children].filter(k => !k.matches(".vazio,.empty,.sum") && getComputedStyle(k).display !== "none"); if (kids.length < 2) return; g.classList.add("linhas");
+    const ajusta = () => { if (!g.isConnected) return; const cols = getComputedStyle(g).gridTemplateColumns.split(" ").filter(x => parseFloat(x) > 0.5).length || 1;
+      kids.forEach(c => { c.style.gridColumn = ""; });
+      let soma = 0, ult = null; const fecha = () => { if (ult && soma < cols) ult.style.gridColumn = `span ${ult._w + cols - soma}`; soma = 0; ult = null; };
+      kids.forEach(c => { const m = /span (\d+)/.exec(getComputedStyle(c).gridColumnEnd), w = Math.min(cols, m ? Number(m[1]) : 1); c._w = w; if (soma + w > cols) fecha(); soma += w; ult = c; if (soma >= cols) fecha(); }); fecha(); };
+    ajusta(); requestAnimationFrame(ajusta);
+    let raf = 0, larg = g.clientWidth; const ro = new ResizeObserver(() => { if (g.clientWidth === larg) return; larg = g.clientWidth; cancelAnimationFrame(raf); raf = requestAnimationFrame(ajusta); }); ro.observe(g); ROMOS.push(ro); }); }
 const LIM = [];
 const REL_IDS = ["rank", "seis", "diario", "grupos", "cal", "casc", "rosca", "gantt"], relLay = () => by("config", "relLayout") || {};
 const relOrdem = () => { const o = (relLay().ordem || []).filter(i => REL_IDS.includes(i)); return [...o, ...REL_IDS.filter(i => !o.includes(i))]; };
