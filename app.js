@@ -442,6 +442,105 @@ V.inicio = () => {
     </div>
   </div></div>`;
 };
+/* ---------- modelo do Início "Dashral" (opcional, em Ajustes). O Padrão continua como está. ---------- */
+const modeloDX = () => !/[?&]modelo=padrao/.test(location.search) && (temasSalvos().modelo === "dashral" || /[?&]modelo=dashral/.test(location.search));
+const inicioPadrao = V.inicio;
+V.inicio = () => modeloDX() ? inicioDX() : inicioPadrao();
+const dxK = v => v >= 1000 ? String(v / 1000).replace(".", ",") + "k" : String(v);
+function dxSerie() {
+  const ini = inicioDados(), soma = (tipo, f) => total(S.data.lancamentos.filter(l => l.tipo === tipo && f(l))), nm = ym => MESES[Number(ym.slice(5)) - 1];
+  const mes = ym => ({ lb: nm(ym).slice(0, 3), tt: `${nm(ym)} ${ym.slice(0, 4)}`, r: ym < ini ? 0 : soma("receita", l => mesComp(l) === ym), g: ym < ini ? 0 : soma("despesa", l => mesComp(l) === ym) });
+  if (S.per === "ano") { const y = S.mes.slice(0, 4); return { sub: `Entradas e saídas mês a mês em ${y}`, pts: Array.from({ length: 12 }, (_, i) => mes(`${y}-${pad(i + 1)}`)) }; }
+  const ms = Array.from({ length: 12 }, (_, i) => addMes(S.mes, i - 11)).filter(m => m >= ini);
+  if (ms.length >= 4) return { sub: `Entradas e saídas nos últimos ${ms.length} meses`, pts: ms.map(mes) };
+  const n = S.mes === ymOf(hoje()) ? Math.max(2, Number(hoje().slice(8))) : ultimoDia(S.mes), dia = (tipo, i, d) => soma(tipo, l => S.mes >= ini && mesComp(l) === S.mes && (ymOf(l.data) === S.mes ? l.data === d : i === 0));
+  let ar = 0, ag = 0;
+  return { cum: true, sub: `Acumulado dia a dia em ${nm(S.mes)} (o histórico ainda tem poucos meses)`, pts: Array.from({ length: n }, (_, i) => { const d = `${S.mes}-${pad(i + 1)}`; ar += dia("receita", i, d); ag += dia("despesa", i, d); return { lb: String(i + 1), tt: dataBR(d), r: r2(ar), g: r2(ag) }; }) };
+}
+let DXS = null; const DXH = new Set();
+function inicioDX() {
+  const P = periodo(), PA = periodo(-1), m = S.mes, hj = hoje();
+  const rs = contasOrd().map(c => ({ c, ...resumoConta(c, m, P.ini, P.fim) })), T = k => r2(rs.reduce((s, x) => s + x[k], 0));
+  const desp = noPer("despesa", P), rec = noPer("receita", P), fat = faturasNoPer(P), fatAnt = faturasNoPer(PA);
+  const despF = total(despRank(P, desp, "", modoFatura())), despFA = total(despRank(PA, noPer("despesa", PA), "", modoFatura())), balF = r2(total(rec) - despF);
+  const fluxo = suave() ? serieFluxo(P, T("inicial")) : null, ate = (a, hi) => a && hi >= 0 ? a.slice(0, hi + 1) : a, sRec = suave() ? acumulado(rec, P) : null, sDes = suave() ? acumulado(desp, P) : null;
+  const vr = (a, b) => b > 0 ? `<span class="dx-chg ${a >= b ? "u" : "d"}">${a >= b ? "↗" : "↘"} ${Math.abs((a - b) / b * 100).toFixed(0)}%<small> vs. ${P.ant}</small></span>` : "";
+  const kpi = (act, lbl, ic, v, c, extra, sk) => `<div class="dx-in clk" ${act}><div class="fr">${lbl}<span>${ic}</span></div><div class="pn"><div class="v ${c}">${brl(v)}</div>${extra}${sk || ""}</div></div>`;
+  const kpis = [
+    kpi('data-act="nav" data-v="contas"', "Saldo nas contas", "🏦", T("saldo"), cls(T("saldo")), `<small class="mut">Previsto ${brl(T("previsto"))}</small>`, fluxo ? spark(ate(fluxo.real, fluxo.hi), "var(--pri)") : ""),
+    kpi('data-act="det" data-k="rec"', "Receitas recebidas", "↑", T("rec"), "pos", vr(total(rec), total(noPer("receita", PA))), spark(sRec, "var(--pri)")),
+    kpi('data-act="det" data-k="des"', "Despesas pagas", "↓", T("des"), "neg", vr(despF, despFA), spark(sDes, "var(--bad)")),
+    kpi('data-act="det" data-k="bal"', "Balanço", "⇅", r2(T("rec") - T("des")), cls(T("rec") - T("des")), `<small class="mut">Previsto ${brl(balF)}</small>`, sRec && sDes ? spark(sRec.map((v, i) => v - sDes[i]), "var(--warn)") : ""),
+    kpi('data-act="nav" data-v="cartoes"', S.per === "mes" ? "Total faturas" : "Faturas no período", "💳", fat, "", vr(fat, fatAnt))].join("");
+  DXS = dxSerie();
+  /* orçamento */
+  const dm = doMes("despesa"), os = S.data.orcamentos.map(o => { const c = cat(o.categoriaId), g = total(dm.filter(l => l.categoriaId === o.categoriaId)); return { o, c, g, p: o.valor ? g / o.valor : 0 }; });
+  const pl = os.reduce((s, x) => s + x.o.valor, 0), sp = os.reduce((s, x) => s + x.g, 0), sh = pl ? Math.min(1, sp / pl) : 0, C = 251.3, gcor = sp > pl ? "var(--bad)" : sh >= .9 ? "var(--warn)" : "var(--pri)";
+  const orc = !os.length ? `<div class="empty">Nenhum orçamento definido. <button class="link" data-act="nav" data-v="orcamentos">Criar</button></div>` : `<div class="dx-gau"><svg viewBox="0 0 200 112" role="img" aria-label="Orçamento usado: ${Math.round(sp / pl * 100)}%"><path d="M20 100A80 80 0 0 1 180 100" fill="none" stroke="var(--soft)" stroke-width="14" stroke-linecap="round"/><path d="M20 100A80 80 0 0 1 180 100" fill="none" stroke="${gcor}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${C}" style="--c:${C};--o:${(C * (1 - sh)).toFixed(1)};stroke-dashoffset:var(--o);animation:dxarc .9s cubic-bezier(.2,0,0,1) both"/></svg><b>${Math.round(sp / pl * 100)}%</b><small class="mut">${brl(sp)} de ${brl(pl)}</small></div>` +
+    os.slice(0, 6).map(x => `<div class="dx-pr clk" data-act="editOrc" data-id="${x.o.id}"><div class="t"><span>${esc(x.c.nome)}</span><span class="${x.p >= 1 ? "neg" : x.p >= .9 ? "wn" : "mut"}">${brl(x.g)} / ${brl(x.o.valor)}</span></div><div class="bar"><i style="width:${Math.min(100, x.p * 100)}%;background:${x.p >= 1 ? "var(--bad)" : x.p >= .9 ? "var(--warn)" : "var(--pri)"}"></i></div></div>`).join("") + (os.length > 6 ? `<button class="link" data-act="nav" data-v="orcamentos">ver os ${os.length} orçamentos</button>` : "");
+  /* contas em dia (60 dias) e mapa de calor dos gastos */
+  const dd = i => addDias(hj, -i), dsem = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"], nomeD = d => `${dsem[new Date(d + "T12:00").getDay()]} ${dataBR(d).slice(0, 5)}`;
+  const porDia = new Map(); S.data.lancamentos.forEach(l => { if (l.tipo === "despesa") (porDia.get(l.data) || porDia.set(l.data, []).get(l.data)).push(l); });
+  let nOk = 0, nBad = 0;
+  const trk = Array.from({ length: 60 }, (_, i) => { const d = dd(59 - i), L = (porDia.get(d) || []).filter(l => !l.cartaoId); let k = "n", t = "Sem contas";
+    if (L.length) { if (L.every(l => l.efetivada)) { k = "ok"; t = `${L.length} paga${L.length > 1 ? "s" : ""} em dia`; nOk++; } else { k = "bad"; t = `${L.filter(l => !l.efetivada).length} em aberto`; nBad++; } }
+    return `<b class="${k}" tabindex="0" data-t="${esc(nomeD(d) + " · " + t)}" style="animation-delay:${i * 10}ms"></b>`; }).join("");
+  const dom0 = addDias(hj, -new Date(hj + "T12:00").getDay()), cel = [], vals = []; for (let r = 0; r < 7; r++) for (let c = 0; c < 12; c++) { const d = addDias(dom0, -7 * (11 - c) + r); const v = d > hj ? null : total((porDia.get(d) || [])); vals.push(v); cel.push({ r, d, v }); }
+  const mxV = Math.max(...vals.filter(v => v != null), 1), ordem = [1, 2, 3, 4, 5, 6, 0];
+  const heat = ordem.map((r, ri) => `<span>${dsem[r]}</span>` + Array.from({ length: 12 }, (_, c) => { const x = cel.find(z => z.r === r && z.d === addDias(dom0, -7 * (11 - c) + r)); return x.v == null ? `<b class="nada"></b>` : `<b style="--p:${x.v ? Math.round(14 + x.v / mxV * 76) : 0}%" title="${esc(nomeD(x.d))}: ${brl(x.v)}"></b>`; }).join("")).join("");
+  /* objetivos, vencimentos, categorias, lançamentos */
+  const objs = [...S.data.objetivos].sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999")).slice(0, 4);
+  const rings = objs.length ? objs.map(o => { const p = Math.min(100, o.alvo ? (o.guardado || 0) / o.alvo * 100 : 0); return `<div class="dx-ring clk" data-act="nav" data-v="objetivos"><svg width="86" height="86" viewBox="0 0 86 86"><circle cx="43" cy="43" r="36" fill="none" stroke="var(--soft)" stroke-width="8"/><circle cx="43" cy="43" r="36" fill="none" stroke="${esc(o.cor || "var(--pri)")}" stroke-width="8" stroke-linecap="round" stroke-dasharray="226.2" style="--c:226.2;--o:${(226.2 * (1 - p / 100)).toFixed(1)};stroke-dashoffset:var(--o);animation:dxarc .9s cubic-bezier(.2,0,0,1) both" transform="rotate(-90 43 43)"/><text x="43" y="48" text-anchor="middle">${p.toFixed(0)}%</text></svg><div><b>${esc(o.nome)}</b><small>${brl(o.guardado || 0)} de ${brl(o.alvo || 0)}</small></div></div>`; }).join("") : '<div class="empty">Nenhum objetivo ainda.</div>';
+  const pend = S.data.lancamentos.filter(l => !l.efetivada && !l.cartaoId && l.data <= P.fim && l.tipo !== "transferencia").sort((a, b) => a.data.localeCompare(b.data));
+  const venc = pend.slice(0, 5).map(l => { const atr = l.data < hj, c = cat(l.categoriaId); return `<div class="dx-it ${atr ? "late" : ""}"><div class="dt"><b>${l.data.slice(8)}</b><small>${MESES[Number(l.data.slice(5, 7)) - 1].slice(0, 3)}</small></div><div class="tx clk" data-act="editL" data-id="${l.id}"><b>${esc(l.descricao)}</b><small>${esc(c.nome)} · ${brl(l.valor)}${atr ? " · atrasada" : ""}</small></div><button class="btn" data-act="toggleL" data-id="${l.id}">${l.tipo === "receita" ? "Receber" : "Pagar"}</button></div>`; }).join("") || '<div class="empty">Nada pendente. Tudo em dia.</div>';
+  const rk = porCategoria(despRank(P, desp)), top = rk.slice(0, 6), outras = r2(rk.slice(6).reduce((s, x) => s + x.v, 0)), segs = [...top.map(x => ({ id: x.id, n: x.c.nome, cor: x.c.cor, v: x.v })), ...(outras > 0 ? [{ id: null, n: "Outras", cor: "#90a4ae", v: outras }] : [])], tot = segs.reduce((s, x) => s + x.v, 0) || 1, R = 58, CC = 2 * Math.PI * R;
+  let off = 0; const arcos = segs.map((x, i) => { const l = x.v / tot * CC, h = `<circle data-i="${i}" cx="80" cy="80" r="${R}" fill="none" stroke="${esc(x.cor)}" stroke-width="18" stroke-dasharray="${Math.max(0, l - 2).toFixed(1)} ${CC.toFixed(1)}" style="--c:${CC.toFixed(1)};animation:dxseg .8s cubic-bezier(.2,0,0,1) ${i * 80}ms both" transform="rotate(${(-90 + off / CC * 360).toFixed(1)} 80 80)"/>`; off += l; return h; }).join("");
+  const dnut = segs.length ? `<div class="dx-dn" id="dxdn" data-tot="${esc(brl(tot))}"><svg width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="Despesas por categoria">${arcos}<text id="dxdl" x="80" y="76" text-anchor="middle" font-size="11" fill="var(--mut)">Total</text><text id="dxdv" x="80" y="95" text-anchor="middle" font-size="15" font-weight="600" fill="var(--ink)">${brl(tot)}</text></svg><div class="lgd">${segs.map((x, i) => `<div data-i="${i}" data-n="${esc(x.n)}" data-v="${esc(brl(x.v))}" ${x.id !== null ? `class="clk" data-act="det" data-k="cat" data-id="${esc(x.id)}"` : ""}><i style="background:${esc(x.cor)}"></i>${esc(x.n)}<span>${brl(x.v)}</span></div>`).join("")}</div></div>` : '<div class="empty">Sem despesas neste período.</div>';
+  const ult = [...S.data.lancamentos].filter(l => l.data <= addDias(hj, 31)).sort((a, b) => b.data.localeCompare(a.data)).slice(0, 8);
+  const tb = ult.map(l => { const c = l.tipo === "transferencia" ? { nome: "Transferência", cor: "#5b6ee0" } : cat(l.emprestimo ? "__emp" : l.categoriaId), st = l.cartaoId ? ["", "No cartão"] : l.efetivada ? ["ok", l.tipo === "receita" ? "Recebido" : "Pago"] : l.data < hj ? ["bad", "Atrasado"] : ["wn", l.tipo === "receita" ? "A receber" : "Pendente"];
+    return `<tr class="click" data-act="editL" data-id="${l.id}"><td>${esc(l.descricao)}</td><td class="hs"><span style="color:${esc(c.cor)}">●</span> ${esc(c.nome)}</td><td class="hs">${dataBR(l.data).slice(0, 5)}</td><td><span class="dx-bd ${st[0]}">${st[1]}</span></td><td class="n ${l.tipo === "receita" ? "pos" : ""}">${l.tipo === "despesa" ? "-" : l.tipo === "receita" ? "+" : ""}${brl(l.valor)}</td></tr>`; }).join("");
+  return `${avisoFechamento()}${avisoFixas()}<div class="pertop"><div class="seg per">${[["dia", "Diário"], ["semana", "Semanal"], ["mes", "Mensal"], ["ano", "Anual"]].map(([k, n]) => `<button class="${S.per === k ? "on" : ""}" data-act="per" data-v="${k}">${n}</button>`).join("")}</div><span class="mut">Resumo ${P.nome}: <b>${P.label}</b></span></div>
+  <div class="dx"><div class="dx-k">${kpis}</div><div class="dx-g">
+    <div class="card dx-c8"><h3>Receita ao longo do tempo</h3><p class="dx-sub">${esc(DXS.sub)}</p><div class="dx-leg" id="dxleg"></div><div class="dx-tot" id="dxtot"></div><div class="dx-wrap" id="dxcf"></div></div>
+    <div class="card dx-c4"><h3>Orçamento do mês <button class="link" data-act="nav" data-v="orcamentos">ver</button></h3><p class="dx-sub">Quanto do planejado já foi usado</p>${orc}</div>
+    <div class="card dx-c7"><h3>Contas em dia</h3><p class="dx-sub">Últimos 60 dias · passe o dedo ou o mouse nos quadrados</p><div class="dx-trk" id="dxtrk">${trk}</div><div class="dx-trkr"><span id="dxt1">${nOk + nBad ? Math.round(nOk / (nOk + nBad) * 100) + "% em dia" : "Sem contas no período"}</span><span>Hoje</span></div>
+      <h3 style="margin-top:22px">Mapa de calor dos gastos</h3><p class="dx-sub">Dia da semana × últimas 12 semanas (pela data do lançamento)</p><div class="dx-heat">${heat}</div></div>
+    <div class="card dx-c5"><h3>Objetivos <button class="link" data-act="nav" data-v="objetivos">ver</button></h3><p class="dx-sub">Quanto falta para cada meta</p><div class="dx-rings">${rings}</div>
+      <h3 style="margin-top:22px">Próximos vencimentos <small class="mut" style="font-weight:400">${pend.length} pendente${pend.length === 1 ? "" : "s"}</small></h3><p class="dx-sub">Toque em Pagar para dar baixa</p><div>${venc}</div></div>
+    <div class="card dx-c4"><h3>Despesas por categoria <button class="link" data-act="det" data-k="des">ver tudo</button></h3><p class="dx-sub">Passe o mouse para destacar</p>${dnut}</div>
+    <div class="card dx-c8"><h3>Lançamentos <button class="link" data-act="nav" data-v="lancamentos">ver todos</button></h3><p class="dx-sub">Toque numa linha para abrir</p><div style="overflow:auto"><table><thead><tr><th>Descrição</th><th class="hs">Categoria</th><th class="hs">Data</th><th>Status</th><th class="n">Valor</th></tr></thead><tbody>${tb || '<tr><td colspan="5" class="empty">Nenhum lançamento ainda.</td></tr>'}</tbody></table></div></div>
+  </div></div>`;
+}
+function dxChart(w) {
+  const pts = DXS.pts, N = Math.max(1, pts.length - 1), W = Math.max(300, Math.round(w.clientWidth)), pq = W < 560, H = pq ? 230 : 320, L = pq ? 40 : 62, B = 26, T = 12;
+  const D = [["Entradas", pts.map(p => p.r), "var(--pri)"], ["Saídas", pts.map(p => p.g), "var(--bad)", 1]], V = D.filter(d => !DXH.has(d[0]));
+  const mxv = Math.max(...V.flatMap(d => d[1]), 10), raw = mxv / 5, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw), mx = step * 5, xs = i => L + i * (W - L - 14) / N, ys = v => T + (H - T - B) * (1 - v / mx);
+  const soma = a => DXS.cum ? (a.at(-1) || 0) : a.reduce((s, x) => s + x, 0), somaR = a => a.reduce((s, x) => s + x, 0), meio = Math.floor(pts.length / 2), pc = a => !DXS.cum && pts.length >= 4 && somaR(a.slice(0, meio)) > 0 ? (somaR(a.slice(meio)) / somaR(a.slice(0, meio)) - 1) * 100 : null;
+  $("#dxtot").innerHTML = D.map(([n, a, c, d]) => { const p = pc(a); return `<div><small class="mut">Total de ${n.toLowerCase()}</small><div><b>${brl(r2(soma(a)))}</b>${p == null ? "" : `<em style="color:${(p >= 0) !== !!d ? "var(--ok)" : "var(--bad)"}">${p >= 0 ? "+" : ""}${p.toFixed(0)}%</em>`}</div></div>`; }).join("");
+  $("#dxleg").innerHTML = D.map(([n, a, c]) => `<button class="${DXH.has(n) ? "off" : ""}" data-n="${n}"><i style="background:${c}"></i>${n}</button>`).join("");
+  let g = `<defs><linearGradient id="dxgr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--pri)" stop-opacity=".38"/><stop offset="1" stop-color="var(--pri)" stop-opacity="0"/></linearGradient></defs>`;
+  for (let i = 0; i <= 5; i++) { const v = step * i; g += `<line x1="${L}" x2="${W - 14}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${ys(v) + 4}" text-anchor="end" font-size="11" fill="var(--mut)">${pq ? "" : "R$ "}${dxK(v)}</text>`; }
+  const every = Math.ceil(pts.length / (pq ? 6 : 12)); pts.forEach((p, i) => { if (i % every === 0) g += `<text x="${xs(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mut)">${esc(p.lb)}</text>`; });
+  const sm = p => { let d = `M${p[0]}`; for (let i = 0; i < p.length - 1; i++) { const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], e = p[i + 2] || c; const lo = Math.min(b[1], c[1]), hi = Math.max(b[1], c[1]), cl = y => Math.min(hi, Math.max(lo, y)); d += `C${b[0] + (c[0] - a[0]) / 6},${cl(b[1] + (c[1] - a[1]) / 6)} ${c[0] - (e[0] - b[0]) / 6},${cl(c[1] - (e[1] - b[1]) / 6)} ${c[0]},${c[1]}`; } return d; };
+  const clampY = p => p.map(([x, y]) => [x, Math.min(ys(0), Math.max(T, y))]);
+  V.forEach(([n, a, c, d]) => { const p = clampY(a.map((v, i) => [xs(i), ys(v)])); if (p.length < 2) return; if (!d) g += `<path class="dx-ar" d="${sm(p)}L${xs(N)},${H - B}L${xs(0)},${H - B}Z" fill="url(#dxgr)"/>`; g += `<path class="dx-ln ${d ? "dsh" : ""}" pathLength="1" stroke="${c}" d="${sm(p)}"/>`; });
+  g += `<line id="dxcl" y1="${T}" y2="${H - B}" stroke="var(--mut)" stroke-dasharray="3 3" opacity="0"/>` + V.map(([n, a, c]) => a.map((v, i) => `<circle class="pt d${i}" cx="${xs(i)}" cy="${ys(v)}" r="${pts.length > 20 ? 2.5 : 4}" fill="var(--card)" stroke="${c}" stroke-width="2.2"/>`).join("")).join("");
+  w.innerHTML = `<svg class="dx-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Entradas e saídas ao longo do tempo">${g}</svg><div class="dx-tip" id="dxtip"></div>`;
+  const sv = w.querySelector("svg"), tip = $("#dxtip"), r0 = pts.length > 20 ? 2.5 : 4;
+  sv.onpointermove = e => { const r = sv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, i = Math.max(0, Math.min(N, Math.round((x - L) / ((W - L - 14) / N))));
+    $("#dxcl").setAttribute("x1", xs(i)); $("#dxcl").setAttribute("x2", xs(i)); $("#dxcl").setAttribute("opacity", 1); sv.querySelectorAll("circle.pt").forEach(c => c.setAttribute("r", c.classList.contains("d" + i) ? r0 + 2.5 : r0));
+    tip.innerHTML = `<b>${esc(pts[i].tt)}</b>` + V.map(([n, a, c]) => `<div><span><i style="background:${c}"></i>${n}</span><span>${brl(a[i])}</span></div>`).join(""); tip.style.opacity = 1;
+    tip.style.left = Math.min(r.width - tip.offsetWidth - 4, Math.max(4, xs(i) / W * r.width + 12)) + "px"; tip.style.top = "10px"; };
+  sv.onpointerleave = () => { tip.style.opacity = 0; $("#dxcl").setAttribute("opacity", 0); sv.querySelectorAll("circle.pt").forEach(c => c.setAttribute("r", r0)); };
+  $$("#dxleg button").forEach(b => b.onclick = () => { DXH.has(b.dataset.n) ? DXH.delete(b.dataset.n) : DXH.add(b.dataset.n); dxChart(w); });
+}
+function posDX(main) {
+  const w = $("#dxcf", main); if (w) { dxChart(w); let lw = w.clientWidth; new ResizeObserver(() => { if (Math.abs(w.clientWidth - lw) > 8) { lw = w.clientWidth; dxChart(w); } }).observe(w); }
+  const trk = $("#dxtrk", main); if (trk) { const t1 = $("#dxt1", main), base = t1.textContent, rd = e => { const b = e.target.closest("b[data-t]"); if (b) t1.textContent = b.dataset.t; }; trk.onpointerover = rd; trk.onfocusin = rd; trk.onpointerleave = () => { t1.textContent = base; }; }
+  const dn = $("#dxdn", main); if (dn) { const hl = k => { dn.querySelectorAll("circle").forEach(c => { c.style.opacity = k == null || c.dataset.i === k ? 1 : .25; c.style.strokeWidth = c.dataset.i === k ? 22 : 18; }); dn.querySelectorAll(".lgd div").forEach(d => d.classList.toggle("h", d.dataset.i === k));
+    const d = k == null ? null : dn.querySelector(`.lgd div[data-i="${k}"]`); $("#dxdl").textContent = d ? d.dataset.n : "Total"; $("#dxdv").textContent = d ? d.dataset.v : dn.dataset.tot; };
+    dn.onpointerover = e => { const t = e.target.closest("[data-i]"); if (t) hl(t.dataset.i); }; dn.onpointerleave = () => hl(null); }
+}
 function tabContas(rs, curto, act = "editConta", rng = { ini: `${S.mes}-01`, fim: `${S.mes}-31` }) {
   if (!rs.length) return '<div class="empty">Nenhuma conta cadastrada.</div>';
   const T = k => r2(rs.reduce((s, x) => s + x[k], 0)), td = (v, c = "", a = "") => `<td class="${c}" ${a}>${brl(v)}</td>`, lk = (x, t) => `data-act="detConta" data-id="${x.c.id}" data-t="${t}" data-ini="${rng.ini}" data-fim="${rng.fim}" title="Toque para ver os lançamentos"`;
@@ -1512,7 +1611,7 @@ function draw() {
     <button data-act="dark">${ico("config")}<span>Tema escuro</span><span class="ck ${document.documentElement.classList.contains("dark") ? "on" : ""}" style="margin-left:auto;width:22px;height:22px;font-size:11px">✓</span></button></nav></div>` : "";
   const main = $("#main"), top = main.scrollTop;
   main.innerHTML = !S.demo && !S.carregado ? '<div class="empty skl-w">Carregando…<div class="skl"><i></i><i></i><i></i><i></i><i class="g"></i><i class="g"></i></div></div>' : V[S.view]();
-  if (S.view === "inicio" && (S.demo || S.carregado)) painel(main);
+  if (S.view === "inicio" && (S.demo || S.carregado)) { painel(main); if (modeloDX()) posDX(main); }
   empacotar();
   main.scrollTop = top;
 }
@@ -1891,7 +1990,7 @@ const PRO_CSS = "body{font-family:Inter,'SF Pro Text',system-ui,-apple-system,'S
  + ".modal{border-radius:18px;border:1px solid var(--line);box-shadow:0 24px 60px rgba(16,24,40,.22);animation:mfPop .2s cubic-bezier(.2,.8,.2,1)}.toast{background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:3px solid #4b3fd6;border-radius:10px;box-shadow:0 10px 30px rgba(16,24,40,.16);animation:mfUp .22s ease}@keyframes mfPop{from{opacity:0;transform:scale(.975)}to{opacity:1;transform:none}}";
 function contarNumeros() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  document.querySelectorAll(".stat .v").forEach(el => { const m = /^(-?)R\$\s?([\d.]+),(\d{2})$/.exec(el.textContent.trim()); if (!m || el.dataset.cnt === "1") return; el.dataset.cnt = "1";
+  document.querySelectorAll(".stat .v, .dx-in .v").forEach(el => { const m = /^(-?)R\$\s?([\d.]+),(\d{2})$/.exec(el.textContent.trim()); if (!m || el.dataset.cnt === "1") return; el.dataset.cnt = "1";
     const alvo = (m[1] ? -1 : 1) * Number(m[2].replace(/\./g, "") + "." + m[3]), fim = el.textContent, t0 = performance.now();
     const passo = t => { const k = Math.min(1, (t - t0) / 750), e = 1 - Math.pow(1 - k, 3); el.textContent = k < 1 ? brl(alvo * e) : fim; if (k < 1) requestAnimationFrame(passo); }; requestAnimationFrame(passo); });
 }
@@ -2074,11 +2173,13 @@ function temaInicial() {
 }
 temaInicial();
 const sincronizarTema = () => { if (!(S.carregado || S.demo)) return; const t = temaAtivo(); document.body.classList.toggle("mf-curvas", !!t?.curvas); document.body.classList.toggle("mf-contar", !!t?.contar); document.body.classList.toggle("mf-saas", !!t?.saas); document.body.classList.toggle("mf-minhas", !!t?.minhas); const g = !!(t?.graf || temasSalvos().graficos); aplicarTema(t || g ? { ...(t || {}), graf: g } : null); };
-async function salvarTemas(o) { await store.set("config", "temas", { lista: temasSalvos().lista || [], ativo: temasSalvos().ativo || "", graficos: !!temasSalvos().graficos, ...o }); }
+async function salvarTemas(o) { await store.set("config", "temas", { lista: temasSalvos().lista || [], ativo: temasSalvos().ativo || "", graficos: !!temasSalvos().graficos, modelo: temasSalvos().modelo || "", ...o }); }
 const cardTemas = () => { const at = temasSalvos().ativo || "", linha = (id, nome, sub, del) => `<div class="row" data-act="tema" data-id="${esc(id)}"><div class="tx"><div>${esc(nome)}</div><small>${esc(sub)}</small></div>${del ? `<button class="btn danger" data-act="temaDel" data-id="${esc(id)}">Excluir</button>` : ""}<span class="ck ${at === id || (!at && id === "padrao") ? "on" : ""}">✓</span></div>`;
   return `<div class="card" style="max-width:520px;margin-bottom:14px"><h3>Aparência e animações</h3>
   <div class="mut" style="font-size:13px;margin:0 0 8px">O <b>Padrão</b> é o visual original e nunca muda. Peça um tema novo ao Claude e cole aqui. Se algo ficar estranho, toque em Padrão (ou abra o app com <b>?tema=padrao</b> no endereço).</div>
   ${linha("padrao", "Padrão", "Visual original do app", false)}${TEMAS_PRONTOS.map(t => linha(t.id, t.nome, "Tema pronto", false)).join("")}${(temasSalvos().lista || []).map(t => linha(t.id, t.nome, "Criado por você", true)).join("")}
+  <div class="mut" style="font-size:12px;margin:12px 0 4px;font-weight:600">Modelo do Início</div>
+  ${[["padrao", "Padrão", "Como é hoje: cards que você organiza"], ["dashral", "Dashral", "Cards embutidos, receita ao longo do tempo, orçamento, contas em dia e mapa de calor"]].map(([id, n, sub]) => `<div class="row" data-act="modelo" data-id="${id}"><div class="tx"><div>${n}</div><small>${sub}</small></div><span class="ck ${(temasSalvos().modelo || "padrao") === id ? "on" : ""}">✓</span></div>`).join("")}
   <div class="row" data-act="temaGraf"><div class="tx"><div>Gráficos e telas animados</div><small>Barras crescem, linhas se desenham, cards sobem ao abrir (vale em qualquer tema)</small></div><span class="ck ${temasSalvos().graficos || temaAtivo()?.graf ? "on" : ""}">✓</span></div>
   <div class="row" data-act="temaImp"><div class="tx"><div>Importar tema novo (colar código)</div><small>Cole o código que o Claude gerou</small></div><span class="mut">›</span></div>
   <div class="row" data-act="temaModelo"><div class="tx"><div>Copiar o formato do tema</div><small>Cole no Claude para ele saber como gerar</small></div></div></div>`; };
@@ -2240,6 +2341,7 @@ const A = {
   fechar2: (d, e) => { if (d.force || e.target.classList.contains("ov")) $("#modal2").innerHTML = ""; }, verNota: d => { const l = by("lancamentos", d.id); if (l?.nota) verNotaImg(l.nota, l.descricao); },
   fechar: (d, e) => { if (d.force || e.target.classList.contains("ov")) { $("#modal").innerHTML = ""; IMP = null; } },
   dark: () => { const on = document.documentElement.classList.toggle("dark"); try { localStorage.setItem("mf-dark", on ? "1" : "0"); } catch (e) {} render(); },
+  modelo: async d => { await salvarTemas({ modelo: d.id === "dashral" ? "dashral" : "" }); render(); toast(d.id === "dashral" ? "Modelo Dashral ligado no Início." : "Modelo Padrão no Início."); },
   tema: async d => { if (d.id === "padrao" || temasTodos().some(t => t.id === d.id)) { await salvarTemas({ ativo: d.id === "padrao" ? "" : d.id }); sincronizarTema(); render(); } },
   temaDel: async (d, e) => { e.stopPropagation(); await salvarTemas({ lista: (temasSalvos().lista || []).filter(t => t.id !== d.id), ativo: temasSalvos().ativo === d.id ? "" : temasSalvos().ativo }); sincronizarTema(); render(); toast("Tema excluído."); },
   temaGraf: async () => { if (temaAtivo()?.graf) return toast("Este tema já vem com animações."); await salvarTemas({ graficos: !temasSalvos().graficos }); sincronizarTema(); render(); },
