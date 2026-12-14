@@ -82,12 +82,18 @@ document.addEventListener("submit", async e => {
   catch (err) { b.disabled = false; toast("Não foi possível salvar: " + (err.code || err.message)); }
 });
 
-const ERROS = { "auth/invalid-credential": "E-mail ou senha incorretos.", "auth/invalid-email": "E-mail inválido.", "auth/too-many-requests": "Muitas tentativas. Tente mais tarde.", "auth/network-request-failed": "Sem conexão com a internet." };
+const ERROS = { "auth/invalid-credential": "E-mail ou senha incorretos.", "auth/invalid-email": "E-mail inválido.", "auth/too-many-requests": "Muitas tentativas. Tente mais tarde.", "auth/network-request-failed": "Sem conexão com a internet.", "auth/operation-not-allowed": "O login com Google ainda não foi ativado no Firebase.", "auth/unauthorized-domain": "Este endereço ainda não está liberado para o login com Google." };
 function telaLogin(msg = "") {
   $("#root").innerHTML = `<div class="login"><form class="card" id="lg"><div class="logo"><span>Dilcar <b>Eventos</b></span></div>
     <div class="f"><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" required></div>
     <div class="f"><label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required></div>
-    <div class="err" id="err">${esc(msg)}</div><button class="btn">Entrar</button></form></div>`;
+    <div class="err" id="err">${esc(msg)}</div><button class="btn">Entrar</button>
+    <div class="ou"><span>ou</span></div><button type="button" class="btn-google" id="google">Entrar com Google</button></form></div>`;
+  $("#google").onclick = async () => {
+    if (!fb) return; const p = new fb.A.GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" });
+    const falha = err => { if (err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") $("#err").textContent = ERROS[err.code] || "Não foi possível entrar (" + (err.code || err.message) + ")."; };
+    try { await fb.A.signInWithPopup(fb.auth, p); } catch (err) { if (err.code === "auth/popup-blocked") fb.A.signInWithRedirect(fb.auth, p).catch(falha); else falha(err); }
+  };
   $("#lg").onsubmit = e => { e.preventDefault(); if (!fb) return; fb.A.signInWithEmailAndPassword(fb.auth, $("#em").value.trim(), $("#pw").value).catch(err => { $("#err").textContent = ERROS[err.code] || "Não foi possível entrar (" + (err.code || err.message) + ")."; }); };
 }
 function demo() {
