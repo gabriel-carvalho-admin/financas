@@ -2289,18 +2289,31 @@ document.addEventListener("pointerdown", e => {
 });
 
 /* ---------- login ---------- */
-const ERROS = { "auth/invalid-credential": "E-mail ou senha incorretos.", "auth/invalid-email": "E-mail inválido.", "auth/email-already-in-use": "Este e-mail já tem conta. Use Entrar.", "auth/weak-password": "A senha precisa ter pelo menos 6 caracteres.", "auth/missing-password": "Digite a senha.", "auth/too-many-requests": "Muitas tentativas. Tente mais tarde.", "auth/network-request-failed": "Sem conexão com a internet." };
+const ERROS = { "auth/invalid-credential": "E-mail ou senha incorretos.", "auth/invalid-email": "E-mail inválido.", "auth/email-already-in-use": "Este e-mail já tem conta. Use Entrar.", "auth/weak-password": "A senha precisa ter pelo menos 6 caracteres.", "auth/missing-password": "Digite a senha.", "auth/too-many-requests": "Muitas tentativas. Tente mais tarde.", "auth/network-request-failed": "Sem conexão com a internet.", "auth/operation-not-allowed": "O login com Google ainda não foi ativado no Firebase.", "auth/unauthorized-domain": "Este endereço ainda não está liberado para o login com Google.", "auth/popup-blocked": "O navegador bloqueou a janela do Google. Libere pop-ups e tente de novo.", "auth/account-exists-with-different-credential": "Este e-mail já tem conta com outro tipo de login." };
+const G_LOGO = `<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.7l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>`;
+// Login com a conta Google: abre a janela do Google; se o navegador bloquear, vai pela página inteira (redirect)
+async function entrarGoogle(fb, err) {
+  const p = new fb.A.GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" });
+  try { await fb.A.signInWithPopup(fb.auth, p); }
+  catch (e) {
+    if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") { try { return await fb.A.signInWithRedirect(fb.auth, p); } catch (e2) { return err(e2); } }
+    err(e);
+  }
+}
 function telaLogin(msg = "") {
   $("#root").innerHTML = `<div class="login"><form class="card"><div class="logo">${LOGO}<span>meu<b>financeiro</b></span></div>
     <div class="f"><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" required></div>
     <div class="f"><label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required></div>
     <div class="err" id="err">${esc(msg)}</div><button class="btn">Entrar</button>
+    <div class="ou"><span>ou</span></div><button type="button" class="btn-google" id="google">${G_LOGO}Entrar com Google</button>
     <div class="alt" style="justify-content:center"><button type="button" class="link" id="reset">Esqueci a senha</button></div>
     <div class="alt" style="justify-content:center"><button type="button" class="link mut" id="demo">Ver demonstração</button></div></form></div>`;
   const err = e => { $("#err").textContent = ERROS[e.code] || "Não foi possível entrar (" + (e.code || e.message) + ")."; };
   const cred = () => [$("#em").value.trim(), $("#pw").value];
   $("form").onsubmit = e => { e.preventDefault(); if (!fb) return err({ code: "auth/network-request-failed" }); fb.A.signInWithEmailAndPassword(fb.auth, ...cred()).catch(err); };
   $("#reset").onclick = () => fb && fb.A.sendPasswordResetEmail(fb.auth, cred()[0]).then(() => { $("#err").textContent = "Enviamos um e-mail para redefinir a senha."; }).catch(err);
+  $("#google").onclick = () => fb ? entrarGoogle(fb, err) : err({ code: "auth/network-request-failed" });
   $("#demo").onclick = entrarDemo;
 }
 // Sair de verdade: desconecta, apaga a cópia local dos dados (IndexedDB) e recarrega para fechar as escutas do banco

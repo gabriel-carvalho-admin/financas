@@ -228,6 +228,8 @@ tr.drag td{background:color-mix(in srgb,var(--pri) 12%,var(--card))} tr.drag .gr
 .login .card{width:100%;max-width:380px;padding:26px}
 .login .logo{justify-content:center;font-size:21px;margin-bottom:18px}
 .login .btn{width:100%;height:44px;margin-top:4px}
+.login .ou{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:var(--mut);font-size:12px}.login .ou:before,.login .ou:after{content:"";flex:1;border-top:1px solid var(--line)}
+.btn-google{width:100%;height:44px;display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--ink);font-weight:600;font-size:14px;cursor:pointer}.btn-google:hover{background:var(--soft)}
 .login .alt{display:flex;justify-content:space-between;margin-top:14px;font-size:13px}
 .err{color:var(--bad);font-size:13px;min-height:18px;margin:4px 0}
 
