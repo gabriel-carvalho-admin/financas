@@ -1961,7 +1961,73 @@ th{font-size:11px;font-weight:600;color:var(--mut)}td{font-size:12px}
   .bot .fab{position:absolute;right:14px;top:-62px;margin:0;width:48px;height:48px;font-size:28px;box-shadow:0 6px 16px rgba(31,111,224,.45)}
 }
 `;
-const TEMAS_PRONTOS = [{ id: "minhasfinancas", nome: "Minhas Finanças (igual ao app)", graf: true, curvas: true, contar: true, semEntrada: true, minhas: true,
+const DASHRAL_CSS = `
+/* Dashral (hasral/dashral): neutro quase preto, raio 14px, Inter + Geist, mola suave nos movimentos */
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+h1,h2,h3,.logo span{font-family:Geist,Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.02em}
+h2{font-weight:600}
+.ico{stroke-width:1.5}
+.top{background:var(--bg);border-bottom:1px solid var(--soft);box-shadow:none}
+.logo span b{color:var(--ink)}
+.side{background:var(--card);border-right:1px solid var(--soft)}
+.side button{border-radius:10px;color:var(--mut);transition:background .16s cubic-bezier(.2,0,0,1),color .16s}.side button:hover{background:var(--soft);color:var(--ink)}
+.side button.on{background:var(--soft);color:var(--ink)}
+.card{border-radius:14px;border:1px solid var(--line);background:var(--card);box-shadow:none;padding:18px 20px;transition:border-color .16s cubic-bezier(.2,0,0,1),transform .48s linear(0,.071 4%,.234 8%,.433 12%,.626 17%,.791 21%,.917 25%,1.004 29%,1.055 33%,1.079 38%,1.083 42%,1.075 46%,1.06 50%,1.043 54%,1.027 58%,1.015 62%,1.005 67%,.998 71%,.995 75%,.993 83%,1)}
+.card:hover{border-color:color-mix(in srgb,var(--ink) 22%,var(--line))}
+.card.clk:active,.row:active{transform:scale(.992)}
+.card>h3{font-size:14px;font-weight:600}
+.stat .dot{border-radius:10px;width:36px;height:36px}.stat .v{font-size:22px;font-weight:600;letter-spacing:-.03em;line-height:1.15}.stat small{font-size:12px}
+.chip{background:var(--soft);color:var(--mut);font-weight:500}
+.fab,.btn:not(.ghost):not(.danger){background:var(--pri);border-radius:10px;box-shadow:none;font-weight:500;transition:filter .16s,transform .3s cubic-bezier(.34,1.56,.64,1)}
+html:not(.dark) .fab,html:not(.dark) .btn:not(.ghost):not(.danger){color:#fafafa}html.dark .fab,html.dark .btn:not(.ghost):not(.danger){color:#171717}
+.fab{border-radius:50%}.fab:hover,.btn:not(.ghost):not(.danger):hover{filter:brightness(1.25)}html.dark .fab:hover,html.dark .btn:not(.ghost):not(.danger):hover{filter:brightness(.85)}.fab:active,.btn:active{transform:scale(.95)}
+.btn.ghost{border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:500}.btn.ghost:hover{background:var(--soft)}
+.seg,.tabs{background:var(--soft);border:0;border-radius:10px;padding:3px;gap:2px}.seg button,.tabs button{border-radius:8px;border:0;font-weight:500;color:var(--mut);transition:background .16s,color .16s,box-shadow .16s}
+.seg button.on,.tabs button.on,.tabs button.on.d,.tabs button.on.rc{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.06)}
+.mes{background:var(--card);border:1px solid var(--line)}
+.row{border-radius:10px;transition:background .16s}.row:hover{background:var(--soft)}
+.bar .t{height:20px;border-radius:0 8px 8px 0}
+.modal{border-radius:18px;border:1px solid var(--line);box-shadow:0 24px 60px rgba(0,0,0,.25)}
+a,.link{color:var(--ink);font-weight:500}.link:hover{text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid color-mix(in srgb,var(--ink) 50%,transparent);outline-offset:2px;border-radius:8px}
+@media(max-width:720px){.bot{background:var(--bg);border-top:1px solid var(--soft)}.card{padding:14px 16px}.stat .v{font-size:18px}.stat .dot{width:30px;height:30px}}
+`;
+const SHADCN_CSS = `
+/* Shadcn Dashboard (shadcndashboard/shadcndashboard): Geist, raio 8px, cards com anel de 1px, cabeçalho com borda */
+body{font-family:Geist,ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;letter-spacing:0}
+h1,h2,h3{font-weight:600}h2{font-size:22px;letter-spacing:-.02em}
+.top{background:var(--bg);border-bottom:1px solid var(--line);box-shadow:none;height:56px}
+.logo span b{color:var(--ink)}
+.side{background:#fafafa;border-right:1px solid var(--line)}html.dark .side{background:#171717}
+.side button{border-radius:8px;color:var(--mut)}.side button:hover{background:var(--soft);color:var(--ink)}.side button.on{background:var(--soft);color:var(--ink)}
+.card{background:var(--card);border:0;border-radius:12px;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 10%,transparent);padding:18px 20px}
+.card>h3{font-size:14px;font-weight:600}
+.stat .dot{width:34px;height:34px;border-radius:8px;font-size:15px}.stat .v{font-size:22px;font-weight:600;letter-spacing:-.02em}.stat small{font-size:12.5px}
+.chip{background:var(--soft);color:var(--mut);font-weight:500}
+.fab,.btn:not(.ghost):not(.danger){background:var(--pri);border-radius:8px;box-shadow:none;font-weight:500}
+html:not(.dark) .fab,html:not(.dark) .btn:not(.ghost):not(.danger){color:#fafafa}html.dark .fab,html.dark .btn:not(.ghost):not(.danger){color:#171717}
+.fab{border-radius:50%}.fab:hover,.btn:not(.ghost):not(.danger):hover{filter:brightness(1.3)}html.dark .fab:hover,html.dark .btn:not(.ghost):not(.danger):hover{filter:brightness(.85)}
+.btn.ghost{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.05);font-weight:500}.btn.ghost:hover{background:var(--soft)}
+.seg,.tabs{background:var(--soft);border:0;border-radius:8px;padding:3px;gap:2px}.seg button,.tabs button{border-radius:6px;border:0;font-weight:500;color:var(--mut)}
+.seg button.on,.tabs button.on,.tabs button.on.d,.tabs button.on.rc{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.mes{background:var(--bg);border:1px solid var(--line);border-radius:8px;height:36px;box-shadow:0 1px 2px rgba(0,0,0,.05)}.mes button{border-radius:8px;height:34px}
+.row{border-radius:8px}.row:hover{background:var(--soft)}
+.bar .t{height:18px;border-radius:0 6px 6px 0}
+input,select,textarea{border-radius:8px}
+.modal{border-radius:12px;border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.2)}
+a,.link{color:var(--ink);font-weight:500}.link:hover{text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid color-mix(in srgb,var(--ink) 35%,transparent);outline-offset:2px;border-radius:8px}
+@media(max-width:720px){.bot{background:var(--bg);border-top:1px solid var(--line)}.card{padding:14px 16px}.stat .v{font-size:18px}.stat .dot{width:30px;height:30px}}
+`;
+const TEMAS_PRONTOS = [{ id: "dashral", nome: "Dashral", graf: true, curvas: true, contar: true,
+  claro: { "--bg": "#fafafa", "--card": "#ffffff", "--ink": "#0a0a0a", "--mut": "#636363", "--line": "#e5e5e5", "--soft": "#f5f5f5", "--pri": "#171717", "--ok": "#007a55", "--bad": "#d52200", "--warn": "#f59200", "--shadow": "none" },
+  escuro: { "--bg": "#0a0a0a", "--card": "#161616", "--ink": "#f5f5f5", "--mut": "#a1a1a1", "--line": "#2b2b2b", "--soft": "#242424", "--pri": "#fafafa", "--ok": "#00bc7d", "--bad": "#ff6933", "--warn": "#f59200", "--shadow": "none" },
+  css: DASHRAL_CSS },
+{ id: "shadcn", nome: "Shadcn Dashboard", graf: true, curvas: true, semEntrada: true,
+  claro: { "--bg": "#ffffff", "--card": "#ffffff", "--ink": "#0a0a0a", "--mut": "#737373", "--line": "#e5e5e5", "--soft": "#f5f5f5", "--pri": "#171717", "--ok": "#00a63e", "--bad": "#e7000b", "--warn": "#f0b100", "--shadow": "none" },
+  escuro: { "--bg": "#0a0a0a", "--card": "#171717", "--ink": "#fafafa", "--mut": "#a1a1a1", "--line": "#2c2c2c", "--soft": "#262626", "--pri": "#e5e5e5", "--ok": "#00c950", "--bad": "#ff6467", "--warn": "#f0b100", "--shadow": "none" },
+  css: SHADCN_CSS },
+{ id: "minhasfinancas", nome: "Minhas Finanças (igual ao app)", graf: true, curvas: true, contar: true, semEntrada: true, minhas: true,
   claro: { "--bg": "#f3f5f9", "--card": "#ffffff", "--ink": "#1e293b", "--mut": "#6b7a90", "--line": "#e6eaf1", "--soft": "#f1f4f9", "--pri": "#1f6fe0", "--ok": "#2f9e5b", "--bad": "#e0483a", "--warn": "#f5a524", "--shadow": "0 1px 2px rgba(20,40,80,.04)" },
   escuro: { "--bg": "#0e141d", "--card": "#172030", "--ink": "#e8eef8", "--mut": "#8fa0b8", "--line": "#26324a", "--soft": "#1d2940", "--pri": "#4f93f0", "--shadow": "0 1px 3px rgba(0,0,0,.45)" },
   painel: { ordem: ["saldo", "ranking-de-categorias", "orcamentos-de-despesas", "resumo", "despesas-por-recorrencia", "contas", "a-pagar-e-a-receber", "analise-personalizada", "fixas", "cartoes-de-credito", "evolucao-das-despesas", "ultimas-despesas", "receitas-x-despesas", "receitas-por-categoria", "a-receber-de-pessoas-e-empresas", "objetivos"],
