@@ -458,6 +458,13 @@ function dxSerie() {
   return { cum: true, sub: `Acumulado dia a dia em ${nm(S.mes)} (o histórico ainda tem poucos meses)`, pts: Array.from({ length: n }, (_, i) => { const d = `${S.mes}-${pad(i + 1)}`; ar += dia("receita", i, d); ag += dia("despesa", i, d); return { lb: String(i + 1), tt: dataBR(d), r: r2(ar), g: r2(ag) }; }) };
 }
 let DXS = null; const DXH = new Set();
+/* os cards que já existem no Início Padrão (contas, ranking, cartões, análise…) entram também no modelo Dashral, com os mesmos dados */
+const DX_LINHAS = [["saldo"], ["ranking-de-categorias", "fixas"], ["cartoes-de-credito", "despesas-por-recorrencia", "receitas-por-categoria"], ["contas"], ["analise-personalizada"], ["evolucao-das-despesas", "ultimas-despesas", "receitas-x-despesas"], ["a-receber-de-pessoas-e-empresas"]];
+function dxOriginais() {
+  const t = document.createElement("div"); t.innerHTML = inicioPadrao(); const m = new Map();
+  t.querySelectorAll(".dash > .card, .dash > .c-side > *, .dash > .c-main > .stats, .dash > .c-main > .card, .dash > .c-main > .grid > *").forEach(n => m.set(wId(n), n.outerHTML));
+  return DX_LINHAS.map(l => l.filter(id => m.has(id))).filter(l => l.length).map(l => l.map(id => `<div class="dx-w" style="grid-column:span ${12 / l.length}">${m.get(id)}</div>`).join("")).join("");
+}
 function inicioDX() {
   const P = periodo(), PA = periodo(-1), m = S.mes, hj = hoje();
   const rs = contasOrd().map(c => ({ c, ...resumoConta(c, m, P.ini, P.fim) })), T = k => r2(rs.reduce((s, x) => s + x[k], 0));
@@ -509,6 +516,7 @@ function inicioDX() {
       <h3 style="margin-top:22px">Próximos vencimentos <small class="mut" style="font-weight:400">${pend.length} pendente${pend.length === 1 ? "" : "s"}</small></h3><p class="dx-sub">Toque em Pagar para dar baixa</p><div>${venc}</div></div>
     <div class="card dx-c4"><h3>Despesas por categoria <button class="link" data-act="det" data-k="des">ver tudo</button></h3><p class="dx-sub">Passe o mouse para destacar</p>${dnut}</div>
     <div class="card dx-c8"><h3>Lançamentos <button class="link" data-act="nav" data-v="lancamentos">ver todos</button></h3><p class="dx-sub">Toque numa linha para abrir</p><div style="overflow:auto"><table><thead><tr><th>Descrição</th><th class="hs">Categoria</th><th class="hs">Data</th><th>Status</th><th class="n">Valor</th></tr></thead><tbody>${tb || '<tr><td colspan="5" class="empty">Nenhum lançamento ainda.</td></tr>'}</tbody></table></div></div>
+    <h3 class="dx-hd">Mais detalhes</h3>${dxOriginais()}
   </div></div>`;
 }
 function dxChart(w) {
@@ -541,6 +549,31 @@ function posDX(main) {
     const d = k == null ? null : dn.querySelector(`.lgd div[data-i="${k}"]`); $("#dxdl").textContent = d ? d.dataset.n : "Total"; $("#dxdv").textContent = d ? d.dataset.v : dn.dataset.tot; };
     dn.onpointerover = e => { const t = e.target.closest("[data-i]"); if (t) hl(t.dataset.i); }; dn.onpointerleave = () => hl(null); }
 }
+/* busca rápida (Ctrl+K): páginas, ações e lançamentos */
+let DXSEL = 0;
+function dxPalAbrir() { const p = $("#dxpal"); if (!p) return; p.innerHTML = `<div class="dx-ov" data-act="dxPalFecha"></div><div class="dx-pal" role="dialog" aria-label="Buscar"><input id="dxpi" placeholder="Buscar página, ação ou lançamento…" autocomplete="off" aria-label="Buscar"><ul id="dxpl"></ul></div>`; p.classList.add("on"); dxPalLista(""); $("#dxpi").focus(); }
+function dxPalFechar() { const p = $("#dxpal"); if (p) { p.classList.remove("on"); p.innerHTML = ""; } }
+function dxPalLista(q) {
+  const n = nrm(q.trim()), ok = t => !n || nrm(t).includes(n), g = [];
+  const paginas = NAV.filter(([k, nome]) => ok(nome)).map(([k, nome]) => `<li data-act="nav" data-v="${k}">${ico(k)}<span>${esc(nome)}</span></li>`);
+  const acoes = [["novo", "Novo lançamento"], ["dark", "Alternar tema claro/escuro"], ["priv", "Modo privado (esconder valores)"]].filter(([a, t]) => ok(t)).map(([a, t]) => `<li data-act="${a}"><span>${t}</span></li>`);
+  const ls = n.length >= 2 ? S.data.lancamentos.filter(l => nrm(l.descricao || "").includes(n)).sort((a, b) => b.data.localeCompare(a.data)).slice(0, 6).map(l => `<li data-act="editL" data-id="${l.id}"><span>${esc(l.descricao)}</span><small>${dataBR(l.data)} · ${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</small></li>`) : [];
+  const sec = (t, a) => a.length ? `<li class="gl" aria-hidden="true">${t}</li>${a.join("")}` : "";
+  $("#dxpl").innerHTML = sec("Lançamentos", ls) + sec("Ir para", paginas) + sec("Ações", acoes) || '<li class="gl">Nada encontrado</li>'; DXSEL = 0; dxPalSel();
+}
+const dxPalSel = () => $$("#dxpl li[data-act]").forEach((l, i) => { l.classList.toggle("s", i === DXSEL); if (i === DXSEL) l.scrollIntoView({ block: "nearest" }); });
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && modeloDX()) { e.preventDefault(); dxPalAbrir(); return; }
+  if (!$("#dxpal")?.classList.contains("on")) return;
+  const n = $$("#dxpl li[data-act]").length;
+  if (e.key === "Escape") dxPalFechar(); else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); DXSEL = (DXSEL + (e.key === "ArrowDown" ? 1 : -1) + n) % (n || 1); dxPalSel(); }
+  else if (e.key === "Enter") { e.preventDefault(); $$("#dxpl li[data-act]")[DXSEL]?.click(); }
+});
+document.addEventListener("input", e => { if (e.target.id === "dxpi") dxPalLista(e.target.value); });
+document.addEventListener("click", e => { if (e.target.closest("#dxpal li[data-act]")) setTimeout(dxPalFechar, 0); if (!e.target.closest(".dx-meb")) $("#dxpop")?.classList.remove("on"); });
+document.addEventListener("change", e => { if (e.target.id !== "dxfile") return; const f = e.target.files[0]; e.target.value = ""; if (!f) return; const im = new Image();
+  im.onload = async () => { const c = document.createElement("canvas"); c.width = c.height = 160; const m = Math.min(im.width, im.height); c.getContext("2d").drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, 160, 160); URL.revokeObjectURL(im.src);
+    await store.set("config", "perfil", { ...(by("config", "perfil") || {}), foto: c.toDataURL("image/jpeg", .85) }); toast("Foto atualizada."); }; im.src = URL.createObjectURL(f); });
 function tabContas(rs, curto, act = "editConta", rng = { ini: `${S.mes}-01`, fim: `${S.mes}-31` }) {
   if (!rs.length) return '<div class="empty">Nenhuma conta cadastrada.</div>';
   const T = k => r2(rs.reduce((s, x) => s + x[k], 0)), td = (v, c = "", a = "") => `<td class="${c}" ${a}>${brl(v)}</td>`, lk = (x, t) => `data-act="detConta" data-id="${x.c.id}" data-t="${t}" data-ini="${rng.ini}" data-fim="${rng.fim}" title="Toque para ver os lançamentos"`;
@@ -1587,17 +1620,21 @@ ${cardTemas()}
 function draw() {
   const root = $("#root"); if (PRE_ENERGIA) setTimeout(abrirPreEnergia, 0);
   if (S.carregado || S.demo) sincronizarNotas(by("config", "notas"), true);
-  sincronizarTema(); animarVista();
+  sincronizarTema(); animarVista(); document.body.classList.toggle("mf-dx", modeloDX());
   if (!S.user && !S.demo) return;
   if (!$("#app")) {
-    root.innerHTML = `<div id="app"><header class="top"><button class="hb" data-act="menu" aria-label="Abrir menu">${ico("menu")}</button><div class="logo">${LOGO}<span>meu<b>financeiro</b></span></div><span class="sp"></span>
+    root.innerHTML = `<div id="app"><header class="top"><button class="hb" data-act="menu" aria-label="Abrir menu">${ico("menu")}</button><div class="logo">${LOGO}<span>meu<b>financeiro</b></span></div>
+      <button class="dx-srch" data-act="dxPal" aria-label="Buscar página, ação ou lançamento"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>Buscar ou ir para…</span><kbd>Ctrl K</kbd></button><span class="sp"></span>
       <button class="hb" data-w="notas" title="Bloco de notas" aria-label="Bloco de notas">📝</button><button class="hb" data-w="calc" title="Calculadora" aria-label="Calculadora">🧮</button>
       <button class="hb" id="bpriv" data-act="priv" aria-label="Modo privado: esconder valores" title="Modo privado">${ico("olho")}</button>
       <div class="mes"><button data-act="mes" data-v="-1" aria-label="Mês anterior">‹</button><span class="lbl" id="mlbl"></span><button data-act="mes" data-v="1" aria-label="Próximo mês">›</button></div>
+      <div class="dx-meb"><button class="dx-me" data-act="dxMe" aria-label="Perfil"><span class="dx-av" id="dxav">GC</span><span class="dx-nm" id="dxnm">Gabriel Carvalho</span></button><div class="dx-pop" id="dxpop"><button data-act="dxFoto">Trocar foto</button><button data-act="dxFotoDel">Remover foto</button><button data-act="dxNome">Editar nome</button></div></div><input type="file" id="dxfile" accept="image/*" hidden>
       <button class="fab" data-act="novo" aria-label="Novo lançamento">+</button></header>
-      <nav class="side" id="side"></nav><main id="main"></main><nav class="bot" id="bot"></nav></div><div id="drawer"></div><div id="modal"></div><div id="modal2"></div>`;
+      <nav class="side" id="side"></nav><main id="main"></main><nav class="bot" id="bot"></nav></div><div id="drawer"></div><div id="dxpal"></div><div id="modal"></div><div id="modal2"></div>`;
     iniciarFlutuantes({ gravar: o => store.set("config", "notas", o) });
   }
+  { const pf = by("config", "perfil") || {}, nome = pf.nome || S.user?.displayName || "Gabriel Carvalho", foto = pf.foto || S.user?.photoURL || "", av = $("#dxav");
+    if (av) { $("#dxnm").textContent = nome; av.style.backgroundImage = foto ? `url("${foto}")` : ""; av.textContent = foto ? "" : nome.split(/\s+/).map(x => x[0]).slice(0, 2).join("").toUpperCase(); } }
   $("#mlbl").textContent = S.view === "inicio" && S.per !== "mes" ? periodo().label.replace("Ano de ", "") : `${MESES[Number(S.mes.slice(5)) - 1]} ${S.mes.slice(0, 4)}`;
   const pendHoje = fixasVencidas(ymOf(hoje())).length > 0;
   $("#side").innerHTML = NAV.map(([k, n], i) => `${k === "config" || k === "energia" ? "<hr>" : ""}<button class="${S.view === k ? "on" : ""}" data-act="nav" data-v="${k}" title="${n}">${ico(k)}${k === "inicio" && pendHoje ? '<i class="ndot"></i>' : ""}</button>`).join("");
@@ -2341,6 +2378,11 @@ const A = {
   fechar2: (d, e) => { if (d.force || e.target.classList.contains("ov")) $("#modal2").innerHTML = ""; }, verNota: d => { const l = by("lancamentos", d.id); if (l?.nota) verNotaImg(l.nota, l.descricao); },
   fechar: (d, e) => { if (d.force || e.target.classList.contains("ov")) { $("#modal").innerHTML = ""; IMP = null; } },
   dark: () => { const on = document.documentElement.classList.toggle("dark"); try { localStorage.setItem("mf-dark", on ? "1" : "0"); } catch (e) {} render(); },
+  dxPal: () => dxPalAbrir(), dxPalFecha: () => dxPalFechar(),
+  dxMe: () => $("#dxpop")?.classList.toggle("on"),
+  dxFoto: () => { $("#dxpop")?.classList.remove("on"); $("#dxfile")?.click(); },
+  dxFotoDel: async () => { $("#dxpop")?.classList.remove("on"); await store.set("config", "perfil", { ...(by("config", "perfil") || {}), foto: "" }); toast("Foto removida."); },
+  dxNome: async () => { $("#dxpop")?.classList.remove("on"); const pf = by("config", "perfil") || {}, n = prompt("Seu nome", pf.nome || S.user?.displayName || "Gabriel Carvalho"); if (n && n.trim()) { await store.set("config", "perfil", { ...pf, nome: n.trim() }); toast("Nome atualizado."); } },
   modelo: async d => { await salvarTemas({ modelo: d.id === "dashral" ? "dashral" : "" }); render(); toast(d.id === "dashral" ? "Modelo Dashral ligado no Início." : "Modelo Padrão no Início."); },
   tema: async d => { if (d.id === "padrao" || temasTodos().some(t => t.id === d.id)) { await salvarTemas({ ativo: d.id === "padrao" ? "" : d.id }); sincronizarTema(); render(); } },
   temaDel: async (d, e) => { e.stopPropagation(); await salvarTemas({ lista: (temasSalvos().lista || []).filter(t => t.id !== d.id), ativo: temasSalvos().ativo === d.id ? "" : temasSalvos().ativo }); sincronizarTema(); render(); toast("Tema excluído."); },
