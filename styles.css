@@ -430,3 +430,13 @@ td.lkc{cursor:pointer}td.lkc:hover{background:var(--soft)}
 .dx-pal ul{list-style:none;margin:0;padding:6px;max-height:50vh;overflow:auto}.dx-pal li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer}.dx-pal li.s{background:var(--soft)}.dx-pal li small{margin-left:auto;color:var(--mut)}.dx-pal li svg{width:16px;height:16px;flex:none}.dx-pal li.gl{font-size:11px;color:var(--mut);cursor:default;padding:8px 10px 3px}
 @media(max-width:1100px){.dx-w{grid-column:span 12!important}}
 @media(max-width:760px){.dx-srch{min-width:0;margin-left:6px;padding:7px 9px}.dx-srch span,.dx-srch kbd,.dx-nm{display:none}.dx-me{padding:3px}}
+/* celular: topo em duas linhas bem definidas (menu · busca · foto / mês · atalhos) */
+@media(max-width:720px){
+  .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 8px}
+  .top>*{order:6}
+  .top>.hb:first-child{order:1}.top>.logo{order:2}.top>.dx-srch{order:3;flex:1 1 0;min-width:0;margin:0;height:38px}
+  .top>.dx-meb{order:4}.top>.sp{order:5;flex:0 0 100%;height:0;margin:-4px 0 0}
+  .top>.mes{order:6;flex:1 1 auto;justify-content:space-between}.mes .lbl{min-width:0;flex:1}
+  .dx-srch span{display:inline!important;font-size:14px}.dx-srch kbd{display:none!important}
+  .dx-me{padding:2px;border:0;background:none}.dx-av{width:36px;height:36px}
+}
