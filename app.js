@@ -563,7 +563,7 @@ function dxPalLista(q) {
 }
 const dxPalSel = () => $$("#dxpl li[data-act]").forEach((l, i) => { l.classList.toggle("s", i === DXSEL); if (i === DXSEL) l.scrollIntoView({ block: "nearest" }); });
 document.addEventListener("keydown", e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && modeloDX()) { e.preventDefault(); dxPalAbrir(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); dxPalAbrir(); return; }
   if (!$("#dxpal")?.classList.contains("on")) return;
   const n = $$("#dxpl li[data-act]").length;
   if (e.key === "Escape") dxPalFechar(); else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); DXSEL = (DXSEL + (e.key === "ArrowDown" ? 1 : -1) + n) % (n || 1); dxPalSel(); }
