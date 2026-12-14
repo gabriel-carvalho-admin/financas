@@ -758,7 +758,7 @@ function gantt() {
 }
 let ROMOS = [];
 function empacotar() { ROMOS.forEach(o => o.disconnect()); ROMOS = [];
-  document.querySelectorAll("main .rgrid, main .dash2, main .grid:not(.cc):not(.pgrp):not(.dash):not(.rgrid)").forEach(g => { const kids = [...g.children].filter(k => !k.matches(".vazio,.empty")); if (kids.length < 3 && !g.matches(".rgrid,.dash2")) return; g.classList.add("mosaico");
+  document.querySelectorAll("main .rgrid, main .grid:not(.cc):not(.pgrp):not(.dash):not(.rgrid)").forEach(g => { const kids = [...g.children].filter(k => !k.matches(".vazio,.empty")); if (kids.length < 3 && !g.matches(".rgrid")) return; g.classList.add("mosaico");
     const gap = parseFloat(getComputedStyle(g).columnGap) || 14, ajusta = () => { if (!g.isConnected) return; kids.forEach(c => { c.style.gridRowEnd = ""; }); kids.forEach(c => { c.style.gridRowEnd = "span " + Math.max(1, Math.ceil((c.offsetHeight + gap) / 8)); }); };
     ajusta(); requestAnimationFrame(ajusta); setTimeout(ajusta, 450);
     let raf = 0; const ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(ajusta); }); kids.forEach(k => ro.observe(k)); ROMOS.push(ro); }); }
@@ -1529,8 +1529,11 @@ function painel(main) {
   const ordem = [...(L.ordem || []), ...PAINEL_ORD, ...mapa.keys()].filter((id, i, a) => mapa.has(id) && a.indexOf(id) === i);
   const oculto = new Set(L.oculto || []);
   const flat = document.createElement("div"); flat.className = "dash2" + (ed ? " ed" : "");
+  // Sem buracos: se a linha não fecha 12 colunas, o último card ocupa o que sobrou (só na tela; o tamanho salvo não muda).
+  const vis = ordem.filter(id => !oculto.has(id)), larg = {}; { let lin = [], soma = 0; const fecha = () => { if (lin.length && soma < 12) larg[lin[lin.length - 1]] = (larg[lin[lin.length - 1]] || 0) + 12 - soma; lin = []; soma = 0; };
+    vis.forEach(id => { const w = Math.min(12, L.w?.[id] || PAINEL_PAD[id]?.[0] || 6); if (soma + w > 12) fecha(); lin.push(id); larg[id] = w; soma += w; if (soma >= 12) fecha(); }); fecha(); }
   ordem.forEach(id => { const n = mapa.get(id), esc2 = oculto.has(id); if (esc2 && !ed) return; if (esc2) return;
-    n.dataset.w = id; n.classList.add("wd"); n.style.gridColumn = `span ${L.w?.[id] || PAINEL_PAD[id]?.[0] || 6}`;
+    n.dataset.w = id; n.classList.add("wd"); n.style.gridColumn = `span ${ed ? (L.w?.[id] || PAINEL_PAD[id]?.[0] || 6) : (larg[id] || 6)}`;
     if (L.h?.[id]) { n.style.height = L.h[id] + "px"; n.classList.add("wh"); }
     if (ed) n.insertAdjacentHTML("afterbegin", `<div class="wtb"><span class="wgrip" title="Arraste para mudar de lugar">⠿</span><button type="button" data-act="wMove" data-id="${id}" data-d="-1" title="Subir">↑</button><button type="button" data-act="wMove" data-id="${id}" data-d="1" title="Descer">↓</button><button type="button" data-act="wHide" data-id="${id}" title="Ocultar este card">✕</button></div><span class="wrz" title="Arraste para redimensionar"></span>`);
     flat.appendChild(n); });
