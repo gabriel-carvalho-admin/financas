@@ -440,3 +440,12 @@ td.lkc{cursor:pointer}td.lkc:hover{background:var(--soft)}
   .dx-srch span{display:inline!important;font-size:14px}.dx-srch kbd{display:none!important}
   .dx-me{padding:2px;border:0;background:none}.dx-av{width:36px;height:36px}
 }
+/* celular: topo em UMA linha (menu · busca · mês · privado · foto) */
+@media(max-width:720px){
+  .top{flex-wrap:nowrap}
+  .top>.logo,.top>.sp,.top>.hb[data-w]{display:none!important}
+  .top>.dx-srch{order:2;flex:0 0 38px;width:38px;padding:0;justify-content:center;border-radius:50%}
+  .dx-srch span{display:none!important}
+  .top>.mes{order:3;flex:1 1 0;min-width:0}.top>.hb:not(:first-child):not([data-w]){order:4}
+  .top>.dx-meb{order:5}
+}
