@@ -93,3 +93,12 @@ export async function lerBoleto(arq, hoje, aviso) {
   try { r.img = await miniatura(arq, pdf); } catch { r.img = ""; }
   return r;
 }
+
+// código de barras (44 números) a partir da linha digitável de 47 ou 48 números
+export function codigoBarras(linha) {
+  const d = String(linha || "").replace(/\D/g, "");
+  if (d.length === 44) return d;
+  if (d.length === 47) return d.slice(0, 4) + d[32] + d.slice(33) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);
+  if (d.length === 48) return [0, 12, 24, 36].map(i => d.slice(i, i + 11)).join("");
+  return "";
+}
