@@ -2469,7 +2469,7 @@ async function importarArquivo(cartaoId, file) {
   // conferência: o que o app tem nesta fatura e não veio no arquivo (e vice-versa na soma)
   IMP.soApp = doCartao.filter(l => l.tipo === "despesa" && fatMes(l) === S.mes && !casados.has(l.id)).sort((a, b) => a.data.localeCompare(b.data));
   IMP.totApp = r2(doCartao.filter(l => l.tipo === "despesa" && fatMes(l) === S.mes).reduce((a, l) => a + l.valor, 0));
-  IMP.totArq = r2(IMP.itens.reduce((a, x) => a + (x.credito ? -x.valor : x.valor), 0));
+  IMP.totArq = r2(IMP.itens.reduce((a, x) => a + (x.credito ? (/pagamento/i.test(x.descOrig) ? 0 : -x.valor) : x.valor), 0)); // pagamento da fatura anterior não abate a fatura nova
   telaImportar();
 }
 /* ---------- Parcelas restantes ---------- */
