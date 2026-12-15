@@ -9,7 +9,7 @@ const firebaseConfig = {
   appId: "1:986463923028:web:741ca828cfba9bba4bf6c1"
 };
 const FB = "https://www.gstatic.com/firebasejs/10.14.1/";
-const COLS = ["contas", "cartoes", "categorias", "lancamentos", "orcamentos", "pessoas", "fixas", "projetos", "movProjeto", "energia", "energiaDia", "config", "objetivos", "veiculos", "meusProjetos"];
+const COLS = ["contas", "cartoes", "categorias", "lancamentos", "orcamentos", "pessoas", "fixas", "projetos", "movProjeto", "energia", "energiaDia", "config", "objetivos", "veiculos", "meusProjetos", "boletos"];
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 
 /* ---------- utilidades ---------- */
@@ -717,14 +717,68 @@ function statusFixa(f, ym = S.mes) {
 const fixasMes = (ym = S.mes) => S.data.fixas.map(f => ({ f, ...statusFixa(f, ym) })).sort((a, b) => b.venc.localeCompare(a.venc) || a.f.nome.localeCompare(b.f.nome));
 const ehAssin = f => nrm(f.subgrupo || "") === "assinaturas digitais";
 const FIX_ABAS = [["Contas fixas", f => !ehAssin(f), "Cadastre água, luz, internet… e o app lembra você todo mês."], ["Assinaturas digitais", ehAssin, "Cadastre Netflix, Spotify… (subgrupo “Assinaturas digitais”) e acompanhe todo mês."]];
-const fixTab = () => { try { return Number(localStorage.getItem("fixTab")) === 1 ? 1 : 0; } catch { return 0; } };
+const fixTab = () => { try { const n = Number(localStorage.getItem("fixTab")); return n === 1 || n === 2 ? n : 0; } catch { return 0; } };
 const ASSIN_G = [["streamers", "🎬 Streamers"], ["ia", "🤖 IA"], ["ferramentas", "🛠️ Ferramentas"]];
 const assinMapa = () => by("config", "assin")?.map || {};
 const assinPalpite = n => /netflix|spotify|disney|hbo|\bmax\b|prime|amazon|youtube|globoplay|deezer|apple ?tv|paramount|star\+?|crunchyroll|telecine|premiere|twitch|tidal|music|filme|stream/.test(nrm(n)) ? "streamers" : /chat ?gpt|openai|claude|anthropic|gemini|copilot|midjourney|perplexity|cursor|grok|\bia\b|\bai\b|llm|deepseek/.test(nrm(n)) ? "ia" : "ferramentas";
+const fxNav = (t, nome) => `<div class="fxnav"><button data-act="fixTab" data-v="${(t + 2) % 3}" aria-label="Anterior">‹</button><b>${nome}</b><span class="fxn">${t + 1}/3</span><button data-act="fixTab" data-v="${(t + 1) % 3}" aria-label="Próxima">›</button></div>`;
+/* ---- boletos: PDF ou foto → valor e vencimento; único, semanal ou mensal ---- */
+let BOL = null; import("./boleto.js").then(m => { BOL = m; }).catch(() => {});
+const BOL_REC = [["unico", "Só uma vez"], ["mensal", "Todo mês"], ["semanal", "Toda semana"]];
+const somaDias = (d, n) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8)) + n * 864e5).toISOString().slice(0, 10);
+function boletoDatas(b, ym = S.mes) {
+  const v0 = b.vencimento; if (!v0) return [];
+  if (b.recorrencia === "mensal") return ym >= ymOf(v0) ? [dataNoMes(ym, Number(v0.slice(8)))] : [];
+  if (b.recorrencia === "semanal") { const ini = `${ym}-01`, out = []; let d = v0; if (d < ini) d = somaDias(d, Math.ceil((Date.parse(ini) - Date.parse(d)) / 864e5 / 7) * 7); while (ymOf(d) === ym) { out.push(d); d = somaDias(d, 7); } return out; }
+  return ymOf(v0) === ym ? [v0] : [];
+}
+const lancBoleto = (b, d) => S.data.lancamentos.find(l => l.boletoId === b.id && l.boletoVenc === d);
+function statusBoleto(b, d) {
+  const l = lancBoleto(b, d), dm = x => dataBR(x).slice(0, 5), h = hoje();
+  if (l?.efetivada) return { l, k: 3, txt: `Pago em ${dm(l.data)}`, tag: "Pago", cor: "#2e9e5b" };
+  if (d < h) return { l, k: 0, txt: `Venceu em ${dm(d)}`, tag: "Atrasado", cor: "#d9483b" };
+  if (d === h) return { l, k: 1, txt: "Vence hoje", tag: "Vence hoje", cor: "#f29a38" };
+  return { l, k: 2, txt: `Vence em ${dm(d)}`, tag: "A vencer", cor: "#3b7ddd" };
+}
+const boletosMes = (ym = S.mes) => S.data.boletos.flatMap(b => boletoDatas(b, ym).map(d => ({ b, d, ...statusBoleto(b, d) }))).sort((a, c) => a.d.localeCompare(c.d) || a.b.descricao.localeCompare(c.b.descricao));
+function cardBoletos() {
+  const os = boletosMes(), pagos = os.filter(o => o.k === 3).length, tot = r2(os.reduce((a, o) => a + (o.l?.valor ?? o.b.valor), 0)), aberto = r2(os.filter(o => o.k !== 3).reduce((a, o) => a + o.b.valor, 0));
+  const rec = b => (BOL_REC.find(r => r[0] === b.recorrencia) || BOL_REC[0])[1];
+  const row = o => `<div class="row" data-act="boletoPagar" data-id="${o.b.id}" data-d="${o.d}">${av("🧾", "#8e6bd8")}<div class="tx"><div>${esc(o.b.descricao)}</div><small>${o.txt} · ${rec(o.b)}</small></div>
+    <div class="r"><div class="b ${o.k === 3 ? "pos" : "neg"}">${brl(o.l?.valor ?? o.b.valor)}</div><span class="tag" style="background:${o.cor}">${o.tag}</span></div>${o.b.linha || o.b.img ? `<button data-act="boletoVer" data-id="${o.b.id}" title="Ver o boleto e copiar a linha digitável">📎</button>` : ""}<button data-act="boletoEdit" data-id="${o.b.id}" title="Editar boleto">${ico("mais")}</button></div>`;
+  return `<div class="card" id="cfixas"><h3>Contas mensais <button class="link" data-act="boletoNovo">+ novo</button></h3>${fxNav(2, "Boletos")}
+  ${os.map(row).join("") || `<div class="empty">Nenhum boleto neste mês.<br>Envie o PDF ou a foto e o app lê o valor e o vencimento.<br><button class="btn" data-act="boletoNovo" style="margin-top:8px">📎 Ler PDF ou foto</button> <button class="btn ghost" data-act="boletoEdit" style="margin-top:8px">Digitar</button></div>`}
+  ${os.length ? `<div class="sum">${os.length} boleto${os.length === 1 ? "" : "s"} · ${pagos} pago${pagos === 1 ? "" : "s"} · total do mês: <b>${brl(tot)}</b>${aberto ? ` · a pagar: <b>${brl(aberto)}</b>` : ""}<br><button class="link" data-act="boletoNovo">📎 Ler outro boleto (PDF ou foto)</button></div>` : ""}</div>`;
+}
+function formBoleto(id, pre = {}) {
+  const o = by("boletos", id), val = o?.valor ?? pre.valor ?? 0;
+  openForm({ title: o ? "Editar boleto" : "Novo boleto", values: { descricao: o?.descricao ?? pre.beneficiario ?? "", valor: val ? moneyIn(val) : "", vencimento: o?.vencimento ?? pre.vencimento ?? "", recorrencia: o?.recorrencia ?? "unico", categoriaId: o?.categoriaId ?? "", subgrupo: o?.subgrupo ?? "", linha: o?.linha ?? pre.linha ?? "" },
+    fields: [{ k: "descricao", label: "Nome (quem recebe — ex.: Condomínio, Escola)" }, { k: "valor", label: "Valor (R$)", type: "money" }, { k: "vencimento", label: "Primeiro vencimento", type: "date" },
+      { k: "recorrencia", label: "Repete", type: "select", options: BOL_REC }, { k: "linha", label: "Linha digitável (opcional — se preencher, o app confere valor e vencimento)" },
+      { k: "categoriaId", label: "Grupo (categoria)", type: "select", redraw: true, options: () => optCats("despesa") }, { k: "subgrupo", label: "Subgrupo (opcional)", list: v => subsMais(v.categoriaId, []) }],
+    onSave: async v => {
+      let valor = parseMoney(v.valor), venc = v.vencimento, linha = (v.linha || "").trim();
+      if (linha && BOL) { const r = BOL.lerLinha(linha, hoje()); if (r) { linha = r.linha; if (!(valor > 0)) valor = r.valor; if (!venc) venc = r.vencimento; } else { toast("A linha digitável deve ter 44, 47 ou 48 números."); return false; } }
+      if (!(valor > 0) || !venc) { toast("Informe o valor e o vencimento (ou cole a linha digitável)."); return false; }
+      const dig = linha.replace(/\D/g, ""); if (dig && S.data.boletos.some(x => x.id !== id && (x.linha || "").replace(/\D/g, "") === dig)) { toast("Este boleto já está cadastrado."); return false; }
+      const d = { descricao: (v.descricao || "").trim() || "Boleto", valor, vencimento: venc, recorrencia: v.recorrencia || "unico", categoriaId: v.categoriaId || "", subgrupo: (v.subgrupo || "").trim(), linha, img: o?.img ?? pre.img ?? "" };
+      o ? await store.set("boletos", o.id, { ...o, ...d }) : await store.add("boletos", d); toast("Boleto salvo."); },
+    onDelete: o ? () => store.del("boletos", o.id) : null, delLabel: "Excluir boleto" });
+}
+function formPagarBoleto(id, d) {
+  const b = by("boletos", id); if (!b) return; if (!S.data.contas.length) return toast("Cadastre uma conta primeiro."); const l = lancBoleto(b, d);
+  openForm({ title: `${esc(b.descricao)} — vence ${dataBR(d).slice(0, 5)}`, values: { valor: moneyIn(l?.valor ?? b.valor), dataPag: l?.data ?? hoje(), contaId: l?.contaId || contasOrd()[0].id },
+    fields: [{ k: "contaId", label: "Paguei com a conta", type: "select", options: optContas }, { k: "valor", label: "Valor pago (R$)", type: "money" }, { k: "dataPag", label: "Data do pagamento", type: "date" }],
+    onSave: async v => { const valor = parseMoney(v.valor); if (!(valor > 0) || !v.dataPag) { toast("Informe o valor e a data do pagamento."); return false; }
+      const n = { ...(l || {}), tipo: "despesa", descricao: b.descricao, valor, data: v.dataPag, vencimento: d, efetivada: true, categoriaId: b.categoriaId || "", subgrupo: b.subgrupo || "", recorrencia: "variavel", contaId: v.contaId, cartaoId: "", contaDestinoId: "", pessoaId: l?.pessoaId || "", boletoId: b.id, boletoVenc: d };
+      l ? await store.set("lancamentos", l.id, n) : await store.add("lancamentos", n); toast("Pagamento do boleto registrado."); },
+    onDelete: l ? () => store.del("lancamentos", l.id) : null, delLabel: "Desfazer pagamento" });
+}
 function cardFixas() {
+  if (fixTab() === 2) return cardBoletos();
   const t = fixTab(), [nomeAba, filtro, vazio] = FIX_ABAS[t], todas = fixasMes(), fs = todas.filter(x => filtro(x.f)), pagas = fs.filter(x => x.k === 3).length, tot = r2(fs.reduce((s0, x) => s0 + (x.l?.valor || 0), 0));
   const avul = t === 1 ? S.data.lancamentos.filter(l => l.tipo === "despesa" && !l.fixaId && nrm(l.subgrupo || "") === "assinaturas digitais" && mesComp(l) === S.mes).sort((a, b) => b.data.localeCompare(a.data)) : [], totAv = r2(avul.reduce((s0, l) => s0 + l.valor, 0));
-  const nav = `<div class="fxnav"><button data-act="fixTab" data-v="${1 - t}" aria-label="Anterior">‹</button><b>${nomeAba}</b><span class="fxn">${t + 1}/2</span><button data-act="fixTab" data-v="${1 - t}" aria-label="Próxima">›</button></div>`;
+  const nav = fxNav(t, nomeAba);
   const grip = '<span class="grip" data-act="nada" title="Arrastar para mudar de grupo ou de ordem" aria-label="Arrastar">⠿</span>';
   const rowF = (x, g) => { const c = cat(x.f.categoriaId); return `<div class="row${g ? " arow" : ""}" data-key="f:${x.f.id}" data-act="lancarFixa" data-id="${x.f.id}">${g ? grip : ""}${av(c.icone, c.cor)}<div class="tx"><div>${esc(x.f.nome)}</div><small>${g ? "" : esc(c.nome + (x.f.subgrupo ? " › " + x.f.subgrupo : "")) + " · "}${x.txt}</small></div>
     <div class="r"><div class="b ${x.k === 3 ? 'pos' : 'neg'}">${x.l ? brl(x.l.valor) : "—"}</div><span class="tag" style="background:${x.cor}">${x.tag}</span></div><button data-act="editFixa" data-id="${x.f.id}" title="Editar conta mensal">${ico("mais")}</button></div>`; };
@@ -2360,6 +2414,15 @@ const A = {
     ${donut(rows.map(([n, v], i) => ({ nome: n, cor: cores[i % cores.length], v: r2(v) })), brl(t))}
     <div class="day">Lançamentos</div>${it.sort((a, b) => b.data.localeCompare(a.data)).map(l => linha(l)).join("")}
     <div class="acts"><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`; },
+  boletoEdit: d => formBoleto(d.id),
+  boletoPagar: d => formPagarBoleto(d.id, d.d),
+  boletoVer: d => { const b = by("boletos", d.id); if (!b) return; $("#modal").innerHTML = `<div class="ov" data-act="fechar"><div class="modal"><h2>${esc(b.descricao)}</h2>${b.linha ? `<div class="f"><label>Linha digitável</label><div style="font-family:monospace;word-break:break-all;user-select:all">${esc(b.linha)}</div><button class="btn" data-act="boletoCopiar" data-id="${b.id}" style="margin-top:8px">Copiar linha digitável</button></div>` : ""}${b.img ? `<img src="${b.img}" alt="Boleto" style="max-width:100%;border-radius:10px;margin-top:10px">` : ""}<div class="acts" style="margin-top:12px"><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`; },
+  boletoCopiar: async d => { const b = by("boletos", d.id); try { await navigator.clipboard.writeText((b.linha || "").replace(/\D/g, "")); toast("Linha digitável copiada (só números)."); } catch { toast("Não consegui copiar; toque e segure no número para copiar."); } },
+  boletoNovo: () => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,image/*,.pdf"; inp.style.display = "none"; document.body.appendChild(inp);
+    inp.onchange = async () => { const f = inp.files[0]; inp.remove(); if (!f) return; if (!BOL) return toast("O leitor de boletos ainda não carregou; tente de novo."); toast("Lendo o boleto…");
+      const r = await BOL.lerBoleto(f, hoje(), pc => { if (pc % 25 === 0) toast(`Lendo a foto… ${pc}%`); }).catch(e => ({ erro: e.message }));
+      if (!r.leuAlgo) { toast("Não consegui ler valor nem vencimento; preencha à mão (o arquivo foi guardado)."); } else if (r.linha && r.valido === false) toast("Li o boleto, mas a linha digitável pode ter erro de leitura. Confira o valor e a data."); else toast("Boleto lido: confira e salve.");
+      formBoleto(null, r); }; inp.click(); },
   fixTab: d => { try { localStorage.setItem("fixTab", d.v); } catch {} render(); },
   rkTodas: () => { try { localStorage.setItem("rkTodas", localStorage.getItem("rkTodas") === "1" ? "0" : "1"); } catch {} render(); },
   anModo: d => { try { localStorage.setItem("anFat", d.v); } catch {} render(); },
