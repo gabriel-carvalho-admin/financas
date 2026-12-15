@@ -416,7 +416,7 @@ V.inicio = () => {
   <div class="card"><h3>Ranking de categorias <button class="link" data-act="det" data-k="des">ver tudo</button></h3><div class="seg per" style="margin-bottom:8px"><button class="${rkFatOn() ? "" : "on"}" data-act="rkModo" data-v="0" title="Gastos pela data em que a compra foi feita">Pela data da compra</button><button class="${rkFatOn() ? "on" : ""}" data-act="rkModo" data-v="1" title="Contas pagas na data + faturas dos cartões que vencem no período">Com faturas dos cartões</button></div>${barras(rk, true)}${rk.length ? `<div class="sum">Total ${rkFatOn() ? "(contas + faturas)" : "gasto"} ${P.nome}: ${brl(total(rkD))} · toque em uma categoria</div>` : ""}</div>
   <div class="c-side">
     ${cardFixas()}
-    <div class="card"><h3>A pagar e a receber <small class="mut" style="font-weight:400">${pend.length} pendente${pend.length === 1 ? "" : "s"}</small></h3>${pend.slice(0, 6).map(l => `<div class="row" data-act="editL" data-id="${l.id}">${av(cat(l.emprestimo ? "__emp" : l.categoriaId).icone, cat(l.emprestimo ? "__emp" : l.categoriaId).cor)}<div class="tx"><div>${esc(l.descricao)}</div><small class="${l.data < hoje() ? "neg" : ""}">${l.data < hoje() ? "venceu em" : "para"} ${dataBR(l.data)}</small></div><span class="val ${l.tipo === "receita" ? "pos" : "neg"}">${brl(l.valor)}</span><button class="ck" data-act="toggleL" data-id="${l.id}" title="Marcar como pago/recebido">✓</button></div>`).join("") || '<div class="empty">Nada pendente até o fim do período.</div>'}
+    <div class="card"><h3>A pagar e a receber <small class="mut" style="font-weight:400">${pend.length} pendente${pend.length === 1 ? "" : "s"}</small></h3>${pend.slice(0, 6).map(l => `<div class="row" data-act="editL" data-id="${l.id}">${av(cat(l.emprestimo ? "__emp" : l.categoriaId).icone, cat(l.emprestimo ? "__emp" : l.categoriaId).cor)}<div class="tx"><div>${esc(l.descricao)}${l.estornado ? ` <small class="mut">↩ estornado ${brl(l.estornado)}</small>` : ""}</div><small class="${l.data < hoje() ? "neg" : ""}">${l.data < hoje() ? "venceu em" : "para"} ${dataBR(l.data)}</small></div><span class="val ${l.tipo === "receita" ? "pos" : "neg"}">${brl(l.valor)}</span><button class="ck" data-act="toggleL" data-id="${l.id}" title="Marcar como pago/recebido">✓</button></div>`).join("") || '<div class="empty">Nada pendente até o fim do período.</div>'}
       ${pend.length > 6 ? `<div class="sum"><button class="link" data-act="det" data-k="saldo">ver os ${pend.length} pendentes</button></div>` : ""}</div>
     ${S.data.cartoes.length ? `<div class="card"><h3>Cartões de crédito <button class="link" data-act="nav" data-v="cartoes">ver</button></h3>${S.data.cartoes.map(c => { const st = stFatura(c), ab = emAberto(c); return `<div class="row" data-act="irCartao" data-id="${c.id}">${av(ini(c.nome), c.cor)}<div class="tx"><div>${esc(c.nome)}</div><small>vence ${dataBR(st.venc).slice(0, 5)} · disponível ${brl((c.limite || 0) - ab)}</small><div style="margin-top:4px">${st.tags}</div></div><span class="val ${st.paga ? "" : "neg"}">${brl(st.paga ? st.paga.valor : st.ft)}</span></div>`; }).join("")}</div>` : ""}
     <div class="card"><h3>Orçamentos de despesas <button class="link" data-act="nav" data-v="orcamentos">ver</button></h3>${orcLista(true)}</div>
@@ -626,7 +626,7 @@ const fatHint = l => l.cartaoId && modoFatura() && fatMes(l) !== ymOf(l.data) ? 
 const linha = (l, sel) => {
   const c = l.tipo === "transferencia" ? { icone: "⇄", cor: "#5b6ee0" } : l.reembolso ? { icone: "↩", cor: by("pessoas", l.pessoaId)?.cor || "#2e9e5b" } : cat(l.emprestimo ? "__emp" : l.categoriaId);
   const sinal = l.tipo === "receita" ? "pos" : l.tipo === "despesa" ? "neg" : "";
-  if (sel instanceof Set) return `<div class="row ${sel.has(l.id) ? "selr" : ""}" data-act="selL" data-id="${l.id}"><span class="ck ${sel.has(l.id) ? "on" : ""}">✓</span>${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}</div><small>${sub(l)}${fatHint(l)}</small></div><span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span></div>`;
+  if (sel instanceof Set) return `<div class="row ${sel.has(l.id) ? "selr" : ""}" data-act="selL" data-id="${l.id}"><span class="ck ${sel.has(l.id) ? "on" : ""}">✓</span>${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}${l.estornado ? ` <small class="mut">↩ estornado ${brl(l.estornado)}</small>` : ""}</div><small>${sub(l)}${fatHint(l)}</small></div><span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span></div>`;
   return `<div class="row" data-act="editL" data-id="${l.id}">${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}</div><small>${sub(l)}${fatHint(l)}</small></div>
   <span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span>${l.cartaoId ? '<span class="ck" style="border:0;color:var(--mut)">💳</span>' : `<button class="ck ${l.efetivada ? "on" : ""}" data-act="toggleL" data-id="${l.id}" title="Efetivada">✓</button>`}</div>`;
 };
@@ -660,7 +660,7 @@ function paginaCartao(c) {
   const it = fatItens(c.id, m).sort((a, b) => b.data.localeCompare(a.data) || a.descricao.localeCompare(b.descricao)), rk = porCategoria(it);
   const maiores = [...it].sort((a, b) => b.valor - a.valor).slice(0, 8).map(l => ({ c: { nome: l.descricao, cor: cat(l.categoriaId).cor }, v: l.valor, p: l.valor / (st.ft || 1) * 100 }));
   return `<div class="tools"><button class="pill" data-act="voltarCartao">‹ Cartões</button><h2 style="flex:1;min-width:140px">${esc(c.nome)}</h2>
-    <button class="btn" data-act="novo" data-cartao="${c.id}">+ Despesa</button><button class="btn ghost" data-act="importar" data-id="${c.id}">⬆ Importar</button><button class="btn ghost" data-act="editCartao" data-id="${c.id}">Editar</button></div>
+    <button class="btn" data-act="novo" data-cartao="${c.id}">+ Despesa</button><button class="btn ghost" data-act="importar" data-id="${c.id}">⬆ Importar</button><button class="btn ghost" data-act="estorno" data-id="${c.id}">↩ Estorno</button><button class="btn ghost" data-act="editCartao" data-id="${c.id}">Editar</button></div>
   <div class="stats" style="margin-bottom:14px">${statBox("#5b6ee0", "💳", c.limite || 0, "Limite")}${statBox("#f29a38", "⏳", ab, "Em aberto (total)")}${statBox("#2e9e5b", "✓", disp, "Limite disponível", disp < 0 ? "neg" : "")}${statBox("#d9483b", "－", st.paga ? st.paga.valor : st.ft, `Fatura de ${mesNome}`, st.paga ? "" : "neg")}</div>
   <div class="mut" style="margin:-6px 0 14px;font-size:13px">Em aberto: ${abertoTxt(c)}</div>
   <div class="card" style="margin-bottom:14px"><h3>Fatura de ${mesNome} <span>${st.tags}</span></h3>
@@ -695,7 +695,7 @@ V.cartoes = () => {
       <div class="dash-l"></div><div class="fat"><span>Fatura de ${MESES[Number(m.slice(5)) - 1].toLowerCase()}</span><b class="${st.paga ? "" : st.ft > 0 ? "neg" : ""}">${brl(st.paga ? st.paga.valor : st.ft)}</b></div>
       <div class="ft" style="flex-wrap:wrap"><span>${st.tags}</span></div>
       ${st.paga ? `<div class="emp pos">Paga em ${dataBR(st.paga.data)} · conta ${esc(by("contas", st.paga.contaId)?.nome || "?")}</div>` : ""}
-      <div class="ft" style="flex-wrap:wrap"><button class="link" data-act="importar" data-id="${c.id}" title="Importar arquivo OFX, CSV ou XLS">⬆ Importar</button>
+      <div class="ft" style="flex-wrap:wrap"><button class="link" data-act="importar" data-id="${c.id}" title="Importar arquivo OFX, CSV ou XLS">⬆ Importar</button><button class="link" data-act="estorno" data-id="${c.id}" title="Registrar uma compra estornada neste cartão">↩ Estorno</button>
       ${st.paga ? `<button class="link" data-act="reabrir" data-id="${c.id}">Reabrir fatura</button>` : st.ft > 0 ? `<button class="link" data-act="pagar" data-id="${c.id}">Registrar pagamento</button>` : ""}</div></div>`;
   }).join("");
   const disp = r2(cs.reduce((s, c) => s + (c.limite || 0) - emAberto(c), 0)), fat = r2(cs.reduce((s, c) => s + fatTotal(c.id, m), 0));
@@ -1570,7 +1570,7 @@ function formPrefs() {
 function diagnostico() {
   const D = S.data, ini = inicioDados(), r = [], add = (nivel, t, itens) => itens.length && r.push({ nivel, t, itens }), ids = k => new Set(D[k].map(x => x.id));
   const cs = ids("contas"), ck = ids("cartoes"), cc = ids("categorias"), cp = ids("pessoas"), cv = ids("veiculos"), cf = ids("fixas"), L = D.lancamentos, desc = l => `${dataBR(l.data)} · ${l.descricao} · ${brl(l.valor)}`;
-  add("erro", "Valor zero, negativo ou inválido", L.filter(l => !(l.valor > 0)).map(desc));
+  add("erro", "Valor zero, negativo ou inválido", L.filter(l => !(l.valor > 0) && !(l.estornado && l.valor === 0)).map(desc));
   add("erro", "Data inválida", L.filter(l => !/^\d{4}-\d{2}-\d{2}$/.test(l.data || "") || isNaN(new Date(l.data + "T12:00"))).map(l => `${l.data} · ${l.descricao}`));
   add("erro", "Lançamento ligado a conta, cartão, pessoa, veículo ou conta mensal que não existe mais", L.filter(l => (l.contaId && !cs.has(l.contaId)) || (l.cartaoId && !ck.has(l.cartaoId)) || (l.contaDestinoId && !cs.has(l.contaDestinoId)) || (l.pessoaId && !cp.has(l.pessoaId)) || (l.veiculoId && !cv.has(l.veiculoId)) || (l.fixaId && !cf.has(l.fixaId))).map(desc));
   add("erro", "Lançamento sem conta nem cartão", L.filter(l => !l.contaId && !l.cartaoId).map(desc));
@@ -2320,6 +2320,14 @@ const A = {
       fields: [{ k: "valor", label: `Valor recebido (R$) — deve ${brl(Math.max(0, c.deve))}`, type: "money" }, { k: "data", label: "Data", type: "date" }, { k: "contaId", label: "Entrou na conta", type: "select", options: optContas }],
       onSave: async v => { const valor = parseMoney(v.valor); if (valor <= 0 || !v.data) { toast("Informe valor e data."); return false; }
         await store.add("lancamentos", { tipo: "receita", descricao: `Pagamento de ${p.nome}`, valor, data: v.data, categoriaId: "", contaId: v.contaId, cartaoId: "", contaDestinoId: "", pessoaId: p.id, reembolso: true, efetivada: true, recorrencia: "variavel" }); } }); },
+  estorno: d => { const c = by("cartoes", d.id), cand = S.data.lancamentos.filter(l => l.cartaoId === c.id && l.tipo === "despesa" && l.valor > 0).sort((a, b) => (fatMes(b) === S.mes) - (fatMes(a) === S.mes) || b.data.localeCompare(a.data)).slice(0, 80);
+    if (!cand.length) return toast("Este cartão ainda não tem compras para estornar.");
+    openForm({ title: `Estorno no ${esc(c.nome)}`, values: { id: cand[0].id, valor: "" },
+      fields: [{ k: "id", label: "Qual compra foi estornada", type: "select", options: cand.map(l => [l.id, `${dataBR(l.data).slice(0, 5)} · ${l.descricao}${l.parcelas > 1 ? ` ${l.parcela}/${l.parcelas}` : ""} · ${brl(l.valor)}`]) },
+        { k: "valor", label: "Valor estornado (R$) — deixe vazio para estornar a compra toda", type: "money" }],
+      onSave: async v => { const l = by("lancamentos", v.id); if (!l) return false; const est = v.valor ? parseMoney(v.valor) : l.valor;
+        if (!(est > 0) || est > l.valor + 0.005) { toast(`Informe um valor entre R$ 0,01 e ${brl(l.valor)}.`); return false; }
+        await store.set("lancamentos", l.id, { ...l, valorOrig: l.valorOrig ?? l.valor, valor: r2(l.valor - est), estornado: r2((l.estornado || 0) + est) }); toast(`Estorno de ${brl(est)} registrado — a fatura foi abatida.`); } }); },
   importar: d => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".ofx,.qfx,.csv,.txt,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; inp.style.display = "none"; inp.id = "impfile";
     inp.onchange = () => { const f = inp.files[0]; inp.remove(); if (f) importarArquivo(d.id, f).catch(err => toast("Não consegui ler o arquivo: " + err.message)); };
     document.getElementById("impfile")?.remove(); document.body.append(inp); inp.click(); },
