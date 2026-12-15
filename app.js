@@ -2459,7 +2459,9 @@ async function importarArquivo(cartaoId, file) {
   IMP = { cartaoId, arquivo: file.name, modo: "fatura", futuras: true, itens: bruto.map(x => {
     const pm = /(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/.exec(x.parc || "") || /(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/.exec(x.nome), parcela = pm && Number(pm[1]) <= Number(pm[2]) && Number(pm[2]) > 1 ? [Number(pm[1]), Number(pm[2])] : null;
     const credito = compraNeg ? x.valor > 0 : x.valor < 0, valor = Math.abs(x.valor), importId = x.fit || `${x.data}|${valor}|${norm(x.nome)}${parcela ? "|" + parcela.join("/") : ""}`, h = hist.get(norm(x.nome));
-    const prev = parcela ? doCartao.find(l => l.projetada && l.parcela === parcela[0] && l.parcelas === parcela[1] && baseNome(l.descOrig || l.descricao) === baseNome(x.nome) && Math.abs(l.valor - valor) <= 1) : null;
+    // parcela que já existe (projetada, lançada à mão ou criada pelas "parcelas futuras"): vira a confirmação dela, não uma duplicata
+    const mesmoNome = l => { const a = baseNome(l.descOrig || l.descricao), c = baseNome(x.nome); return a === c || baseNome(l.descricao) === c || (a.length > 3 && c.length > 3 && (a.includes(c) || c.includes(a))); };
+    const prev = parcela ? doCartao.filter(l => l.parcela === parcela[0] && l.parcelas === parcela[1] && l.importId !== importId && mesmoNome(l) && Math.abs(l.valor - valor) <= 1).sort((u, v) => (v.projetada ? 1 : 0) - (u.projetada ? 1 : 0))[0] : null;
     const dup = !prev && doCartao.some(l => l.importId === importId || ((l.dataCompra || l.data) === x.data && l.valor === valor && norm(l.descOrig || l.descricao) === norm(x.nome)));
     const talvez = !dup && !prev && !credito && doCartao.some(l => (l.dataCompra || l.data) === x.data && l.valor === valor && !(parcela && l.parcela && l.parcela !== parcela[0]));
     return { on: !credito && !dup && !talvez, credito, dup, prev: prev?.id || "", talvez, parcela, pA: parcela ? parcela[0] : "", pT: parcela ? parcela[1] : "", obs: x.obs || "", data: x.data, valor, descOrig: x.nome, nome: h?.descricao || x.nome, categoriaId: h?.categoriaId || "", subgrupo: h?.subgrupo || "", pessoaId: h?.pessoaId || "", importId };
