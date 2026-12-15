@@ -70,8 +70,8 @@ export function lerTexto(linhas) {
 }
 
 // miniatura (JPEG ~900px) para guardar junto do boleto
-async function miniatura(arq, pdf) {
-  const c = document.createElement("canvas"), alvo = 900;
+async function miniatura(arq, pdf, alvo = 900, blob = false) {
+  const c = document.createElement("canvas");
   if (pdf) {
     const lib = await import(VENDOR + "pdfjs/pdf.min.mjs"); lib.GlobalWorkerOptions.workerSrc = VENDOR + "pdfjs/pdf.worker.min.mjs";
     const doc = await lib.getDocument({ data: new Uint8Array(await arq.arrayBuffer()) }).promise, pg = await doc.getPage(1), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: alvo / v0.width });
@@ -79,6 +79,7 @@ async function miniatura(arq, pdf) {
   } else {
     const bmp = await createImageBitmap(arq), e = Math.min(1, alvo / bmp.width); c.width = Math.round(bmp.width * e); c.height = Math.round(bmp.height * e); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
   }
+  if (blob) return new Promise(ok => c.toBlob(b => ok(new File([b], "boleto.jpg", { type: "image/jpeg" })), "image/jpeg", 0.9));
   let q = 0.6, url = c.toDataURL("image/jpeg", q); while (url.length > 380000 && q > 0.3) { q -= 0.1; url = c.toDataURL("image/jpeg", q); }
   return url;
 }
@@ -86,7 +87,9 @@ async function miniatura(arq, pdf) {
 export async function lerBoleto(arq, hoje, aviso) {
   const pdf = arq.type === "application/pdf" || /\.pdf$/i.test(arq.name), r = { arquivo: arq.name };
   let linhas = []; try { linhas = await lerArquivo(arq, aviso); } catch (e) { r.erro = e.message || "não consegui ler o arquivo"; }
-  const lin = acharLinha(linhas, hoje), t = lerTexto(linhas);
+  let lin = acharLinha(linhas, hoje), t = lerTexto(linhas);
+  // PDF escaneado/“comprovante” só com imagem: não tem texto, então desenha a página e lê como foto (OCR)
+  if (pdf && !lin && !t.valor) { try { const ft = await miniatura(arq, true, 1800, true); linhas = await lerArquivo(ft, aviso); lin = acharLinha(linhas, hoje); t = lerTexto(linhas); } catch (e) { r.erro = r.erro || e.message; } }
   if (lin) { r.linha = lin.linha; r.valido = lin.valido; r.valor = lin.valor || t.valor || 0; r.vencimento = lin.vencimento || t.vencimento || ""; }
   else { r.valor = t.valor || 0; r.vencimento = t.vencimento || ""; }
   r.beneficiario = t.beneficiario || ""; r.leuAlgo = !!(lin || t.valor || t.vencimento);
