@@ -2455,17 +2455,21 @@ async function importarArquivo(cartaoId, file) {
   const norm = t => t.toLowerCase().replace(/\s+/g, " ").trim(), hist = new Map();
   S.data.lancamentos.forEach(l => { if (l.descOrig) hist.set(norm(l.descOrig), l); });
   const doCartao = S.data.lancamentos.filter(l => l.cartaoId === cartaoId);
-  bruto.forEach(x => { x.nome = String(x.nome || "").replace(/\s+/g, " ").trim(); });
+  bruto.forEach(x => { x.nome = String(x.nome || "").replace(/\s+/g, " ").trim(); }); const casados = new Set();
   IMP = { cartaoId, arquivo: file.name, modo: "fatura", futuras: true, itens: bruto.map(x => {
     const pm = /(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/.exec(x.parc || "") || /(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/.exec(x.nome), parcela = pm && Number(pm[1]) <= Number(pm[2]) && Number(pm[2]) > 1 ? [Number(pm[1]), Number(pm[2])] : null;
     const credito = compraNeg ? x.valor > 0 : x.valor < 0, valor = Math.abs(x.valor), importId = x.fit || `${x.data}|${valor}|${norm(x.nome)}${parcela ? "|" + parcela.join("/") : ""}`, h = hist.get(norm(x.nome));
     // parcela que já existe (projetada, lançada à mão ou criada pelas "parcelas futuras"): vira a confirmação dela, não uma duplicata
     const mesmoNome = l => { const a = baseNome(l.descOrig || l.descricao), c = baseNome(x.nome); return a === c || baseNome(l.descricao) === c || (a.length > 3 && c.length > 3 && (a.includes(c) || c.includes(a))); };
     const prev = parcela ? doCartao.filter(l => l.parcela === parcela[0] && l.parcelas === parcela[1] && l.importId !== importId && mesmoNome(l) && Math.abs(l.valor - valor) <= 1).sort((u, v) => (v.projetada ? 1 : 0) - (u.projetada ? 1 : 0))[0] : null;
-    const dup = !prev && doCartao.some(l => l.importId === importId || ((l.dataCompra || l.data) === x.data && l.valor === valor && norm(l.descOrig || l.descricao) === norm(x.nome)));
+    const dupL = prev ? null : doCartao.find(l => l.importId === importId || ((l.dataCompra || l.data) === x.data && l.valor === valor && norm(l.descOrig || l.descricao) === norm(x.nome))), dup = !!dupL; if (prev || dupL) casados.add((prev || dupL).id);
     const talvez = !dup && !prev && !credito && doCartao.some(l => (l.dataCompra || l.data) === x.data && l.valor === valor && !(parcela && l.parcela && l.parcela !== parcela[0]));
     return { on: !credito && !dup && !talvez, credito, dup, prev: prev?.id || "", talvez, parcela, pA: parcela ? parcela[0] : "", pT: parcela ? parcela[1] : "", obs: x.obs || "", data: x.data, valor, descOrig: x.nome, nome: h?.descricao || x.nome, categoriaId: h?.categoriaId || "", subgrupo: h?.subgrupo || "", pessoaId: h?.pessoaId || "", importId };
   }).sort((a, b) => a.data.localeCompare(b.data)) };
+  // conferência: o que o app tem nesta fatura e não veio no arquivo (e vice-versa na soma)
+  IMP.soApp = doCartao.filter(l => l.tipo === "despesa" && fatMes(l) === S.mes && !casados.has(l.id)).sort((a, b) => a.data.localeCompare(b.data));
+  IMP.totApp = r2(doCartao.filter(l => l.tipo === "despesa" && fatMes(l) === S.mes).reduce((a, l) => a + l.valor, 0));
+  IMP.totArq = r2(IMP.itens.reduce((a, x) => a + (x.credito ? -x.valor : x.valor), 0));
   telaImportar();
 }
 /* ---------- Parcelas restantes ---------- */
@@ -2502,6 +2506,7 @@ function telaImportar() {
     <div class="sum" style="justify-content:flex-start;margin:0 0 10px">${esc(IMP.arquivo)} · <b id="impres">${impResumo()}</b></div>
     <div class="f"><label for="impmodo">Em qual fatura lançar</label><select id="impmodo" data-impg="modo"><option value="fatura" ${IMP.modo === "fatura" ? "selected" : ""}>Tudo na fatura de ${mes} (mês selecionado no topo)</option><option value="data" ${IMP.modo === "data" ? "selected" : ""}>Pela data de cada compra e o dia de fechamento</option></select></div>
     <label class="impck" style="margin:0 0 10px;display:flex;gap:8px;align-items:center"><input type="checkbox" data-impfut ${IMP.futuras ? "checked" : ""}> <span>Lançar também as parcelas restantes das compras parceladas (nas próximas faturas)</span></label><div class="impbar"><span>Aplicar às marcadas:</span>${selCat("", 'id="impcat"')}<input id="impsub" type="text" placeholder="Subgrupo" autocomplete="off">${S.data.veiculos.length ? `<select id="impvei"><option value="">🚗 Veículo…</option>${S.data.veiculos.map(v => `<option value="${v.id}">${esc(v.nome)}</option>`).join("")}</select>` : ""}<button class="btn ghost" data-act="impAplicar">Aplicar</button><button class="btn ghost" data-act="impTodas">Marcar / desmarcar todas</button></div>
+    ${IMP.totApp != null ? `<div class="card" style="margin:0 0 10px;padding:10px 12px"><b>Conferência com a fatura de ${mes}</b><div class="mut" style="font-size:13px;margin-top:4px">Arquivo: <b>${brl(IMP.totArq)}</b> · Já no app: <b>${brl(IMP.totApp)}</b>${IMP.soApp.length ? "" : " · nada sobrando no app"}</div>${IMP.soApp.length ? `<div style="font-size:13px;margin-top:6px"><b>Só no app, não está no arquivo (${IMP.soApp.length} · ${brl(total(IMP.soApp))}):</b>${IMP.soApp.map(l => `<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0"><span>${dataBR(l.data)} · ${esc(l.descricao)}${l.parcelas > 1 ? ` ${l.parcela}/${l.parcelas}` : ""}${l.projetada ? " <small class=mut>(prevista)</small>" : ""}</span><span>${brl(l.valor)}</span></div>`).join("")}</div>` : ""}</div>` : ""}
     <div class="implist">${IMP.itens.map((x, i) => `<div class="impi ${x.on ? "" : "off"}" data-i="${i}">
       <label class="impck"><input type="checkbox" data-imp="on" ${x.on ? "checked" : ""}> <span>${dataBR(x.data)}</span></label><b class="${x.credito ? "pos" : "neg"}">${brl(x.valor)}</b>
       ${x.prev ? '<span class="tag" style="background:#5b6ee0" title="Esta parcela já estava prevista; será confirmada com o valor da fatura">Parcela prevista</span>' : x.dup ? '<span class="tag" style="background:#f29a38">Já importada</span>' : x.talvez ? '<span class="tag" style="background:#f29a38" title="Já existe neste cartão uma compra com a mesma data e o mesmo valor">Possível repetida</span>' : x.credito ? '<span class="tag" style="background:#2e9e5b">Pagamento / estorno</span>' : "<span></span>"}
