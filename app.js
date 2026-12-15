@@ -746,7 +746,7 @@ function cardBoletos() {
   const rec = b => (BOL_REC.find(r => r[0] === b.recorrencia) || BOL_REC[0])[1];
   const row = o => `<div class="row" data-act="boletoPagar" data-id="${o.b.id}" data-d="${o.d}">${av("🧾", "#8e6bd8")}<div class="tx"><div>${esc(o.b.descricao)}</div><small>${o.txt} · ${rec(o.b)}</small></div>
     <div class="r"><div class="b ${o.k === 3 ? "pos" : "neg"}">${brl(o.l?.valor ?? o.b.valor)}</div><span class="tag" style="background:${o.cor}">${o.tag}</span></div>${o.b.linha ? `<button data-act="boletoCopiar" data-id="${o.b.id}" data-t="linha" title="Copiar a linha digitável (só números)">📋</button>` : ""}${o.b.linha || o.b.img ? `<button data-act="boletoVer" data-id="${o.b.id}" title="Ver o boleto e copiar a linha digitável">📎</button>` : ""}<button data-act="boletoEdit" data-id="${o.b.id}" title="Editar boleto">${ico("mais")}</button></div>`;
-  return `<div class="card" id="cfixas"><h3>Contas mensais <button class="link" data-act="boletoNovo">+ novo</button></h3>${fxNav(2, "Boletos")}
+  return `<div class="card" id="cfixas"><h3>Contas mensais <button class="link" data-act="boletoNovo">+ novo</button></h3>${fxNav(2, "Boletos")}<div class="bolcola" contenteditable="true" inputmode="none" spellcheck="false" aria-label="Área para colar o boleto" data-ph="📋 Toque e segure aqui e escolha Colar (PDF, imagem ou linha digitável)"></div>
   ${os.map(row).join("") || `<div class="empty">Nenhum boleto neste mês.<br>Envie o PDF ou a foto e o app lê o valor e o vencimento.<br><button class="btn" data-act="boletoNovo" style="margin-top:8px">📎 Ler PDF ou foto</button> <button class="btn ghost" data-act="boletoColar" style="margin-top:8px">📋 Colar</button> <button class="btn ghost" data-act="boletoEdit" style="margin-top:8px">Digitar</button><br><small class="mut">Também vale colar (Ctrl+V) ou arrastar o PDF, a imagem ou a linha digitável aqui.</small></div>`}
   ${os.length ? `<div class="sum">${os.length} boleto${os.length === 1 ? "" : "s"} · ${pagos} pago${pagos === 1 ? "" : "s"} · total do mês: <b>${brl(tot)}</b>${aberto ? ` · a pagar: <b>${brl(aberto)}</b>` : ""}<br><button class="link" data-act="boletoNovo">📎 Ler outro boleto (PDF ou foto)</button> · <button class="link" data-act="boletoColar">📋 Colar boleto</button></div>` : ""}</div>`;
 }
@@ -762,6 +762,7 @@ function boletoTexto(txt) { const d = String(txt || "").replace(/\D/g, ""); if (
 document.addEventListener("paste", e => { if (fixTab() !== 2 || !$("#cfixas") || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || $("#modal")?.innerHTML.trim()) return;
   const f = [...(e.clipboardData?.files || [])].find(x => x.type === "application/pdf" || x.type.startsWith("image/") || /\.pdf$/i.test(x.name));
   if (f) { e.preventDefault(); boletoArquivo(f); } else if (boletoTexto(e.clipboardData?.getData("text"))) e.preventDefault(); });
+document.addEventListener("input", e => { if (e.target.classList?.contains("bolcola")) e.target.textContent = ""; });
 document.addEventListener("dragover", e => { if (fixTab() === 2 && e.target.closest?.("#cfixas")) e.preventDefault(); });
 document.addEventListener("drop", e => { if (fixTab() !== 2 || !e.target.closest?.("#cfixas")) return; e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) boletoArquivo(f); });
 function formBoleto(id, pre = {}) {
