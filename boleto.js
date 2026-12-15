@@ -48,7 +48,7 @@ export function acharLinha(linhas, hoje) {
   const textos = [...linhas, linhas.join(" ")], cand = [];
   for (const t of textos) for (const m of String(t).matchAll(/\d[\d.\s-]{38,70}\d/g)) {
     const d = m[0].replace(/\D/g, "");
-    for (const n of [47, 48, 44]) { if (d.length >= n) for (let i = 0; i + n <= d.length && i <= 3; i++) { const r = lerLinha(d.slice(i, i + n), hoje); if (r) cand.push(r); } }
+    for (const n of [47, 48, 44]) { if (d.length >= n) for (let i = 0; i + n <= d.length; i++) { const r = lerLinha(d.slice(i, i + n), hoje); if (r) cand.push(r); } }
   }
   return cand.find(c => c.valido) || cand.find(c => c.digitos.length === 47) || cand[0] || null;
 }
@@ -63,8 +63,9 @@ export function lerTexto(linhas) {
   if (mval) out.valor = num(mval[1]);
   for (let i = 0; i < linhas.length; i++) {
     const m = /(?:benefici[aá]rio|cedente|raz[aã]o social|nome do recebedor)\s*[:\-]?\s*(.*)$/i.exec(linhas[i]); if (!m) continue;
-    let n = (m[1] || "").replace(/\s{2,}.*/, "").replace(/\s*[-–]?\s*(cnpj|cpf).*/i, "").trim(); if (n.length < 3) n = (linhas[i + 1] || "").replace(/\s{2,}.*/, "").replace(/\s*[-–]?\s*(cnpj|cpf).*/i, "").trim();
-    if (n.length >= 3 && !/^\d/.test(n)) { out.beneficiario = n.replace(/\s+/g, " ").slice(0, 60); break; }
+    const limpa = x => String(x || "").replace(/\s{2,}.*/, "").replace(/\s*[-–]?\s*(cnpj|cpf).*/i, "").replace(/\s*[-–]\s*\d{2}\.?\d{3}\.?\d{3}\/?\d{4}.*/, "").trim();
+    let n = limpa(m[1]); if (n.length < 3 || /ag[eê]ncia|c[oó]d|vencimento|data|final|valor/i.test(n)) n = limpa(linhas[i + 1]);
+    if (n.length >= 3 && !/^\d/.test(n)) { n = n.replace(/\s+/g, " ").slice(0, 60); if (n === n.toUpperCase()) n = n.toLowerCase().replace(/(^|[\s/-])(\p{L})/gu, (x, a, b) => a + b.toUpperCase()).replace(/\b(Ltda|Me|Epp|S\.?a|Eireli|Spe|Sa)\b/g, w => ["Ltda"].includes(w) ? "Ltda" : w.toUpperCase()); out.beneficiario = n; break; }
   }
   return out;
 }
