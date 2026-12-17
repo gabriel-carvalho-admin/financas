@@ -1870,7 +1870,8 @@ const optCats = t => S.data.categorias.filter(c => c.tipo === t).sort((a, b) => 
 function formLanc(orig, cartaoId, pessoaId, dataPre, veiculoId) {
   if (!S.data.contas.length) return toast("Cadastre uma conta primeiro.");
   const ed = !!orig, o = orig || {};
-  const values = ed ? { tipo: o.tipo, descricao: o.descricao, valor: moneyIn(o.valor), data: o.data, categoriaId: o.categoriaId, origem: o.cartaoId ? "k:" + o.cartaoId : "c:" + o.contaId, pessoaId: o.pessoaId || "", veiculoId: o.veiculoId || "", nota: o.nota || "", km: o.km || "", litros: o.litros ? moneyIn(o.litros) : "", cheio: o.cheio !== false, subgrupo: o.subgrupo || "", destino: o.contaDestinoId, efetivada: o.efetivada, parcelaEd: o.parcela || "", parcelasEd: o.parcelas || "", repetir: "variavel", parcelas: 2 }
+  const irmas = ed && o.tipo === "despesa" && o.parcelas > 1 && o.parcela ? S.data.lancamentos.filter(l => l.id !== o.id && l.parcelas === o.parcelas && l.parcela && ((o.grupoId && l.grupoId === o.grupoId) || chaveSerie(l) === chaveSerie(o))) : [];
+  const values = ed ? { propagar: true, tipo: o.tipo, descricao: o.descricao, valor: moneyIn(o.valor), data: o.data, categoriaId: o.categoriaId, origem: o.cartaoId ? "k:" + o.cartaoId : "c:" + o.contaId, pessoaId: o.pessoaId || "", veiculoId: o.veiculoId || "", nota: o.nota || "", km: o.km || "", litros: o.litros ? moneyIn(o.litros) : "", cheio: o.cheio !== false, subgrupo: o.subgrupo || "", destino: o.contaDestinoId, efetivada: o.efetivada, parcelaEd: o.parcela || "", parcelasEd: o.parcelas || "", repetir: "variavel", parcelas: 2 }
     : { tipo: "despesa", descricao: "", valor: "", data: dataPre || (ymOf(hoje()) === S.mes ? hoje() : `${S.mes}-01`), origem: cartaoId ? "k:" + cartaoId : "c:" + contasOrd()[0].id, pessoaId: pessoaId || "", veiculoId: veiculoId || "", nota: "", km: "", litros: "", cheio: true, subgrupo: "", efetivada: true, repetir: "variavel", parcelas: 2, parcelaAtual: 1, valorTipo: "total" };
   openForm({
     title: ed ? "Editar lançamento" : "Novo lançamento", values,
@@ -1894,6 +1895,7 @@ function formLanc(orig, cartaoId, pessoaId, dataPre, veiculoId) {
       { k: "parcelas", label: "Em quantas vezes foi parcelado", type: "number", when: v => !ed && v.tipo !== "transferencia" && v.repetir === "parcelada" },
       { k: "parcelaAtual", label: "Qual parcela é esta (1 = a primeira)", type: "number", when: v => !ed && v.tipo !== "transferencia" && v.repetir === "parcelada" },
       { k: "valorTipo", label: "O valor informado acima é", type: "select", options: [["total", "o total da compra (o app divide pelas parcelas)"], ["parcela", "o valor de cada parcela"]], when: v => !ed && v.tipo !== "transferencia" && v.repetir === "parcelada" },
+      { k: "propagar", label: `Aplicar a data, o cartão/conta, a categoria e o nome também às outras ${irmas.length} parcelas desta compra`, type: "check", when: v => ed && irmas.length > 0 },
       { k: "parcelaEd", label: "Parcela nº (deixe vazio se não é parcelado)", type: "number", when: v => ed && v.tipo === "despesa" && !o.emprestimo },
       { k: "parcelasEd", label: "De quantas parcelas", type: "number", when: v => ed && v.tipo === "despesa" && !o.emprestimo }
     ],
@@ -1910,7 +1912,11 @@ function formLanc(orig, cartaoId, pessoaId, dataPre, veiculoId) {
           if (pt > 1 && pa >= 1 && pa <= pt) Object.assign(d, { parcela: pa, parcelas: pt, recorrencia: "parcelada" });
           else if (String(v.parcelaEd ?? "").trim() === "" && String(v.parcelasEd ?? "").trim() === "") { delete d.parcela; delete d.parcelas; if (d.recorrencia === "parcelada") d.recorrencia = "variavel"; }
           else { toast("Confira a parcela: o número precisa estar entre 1 e o total."); return false; } }
-        return void await store.set("lancamentos", o.id, d); }
+        await store.set("lancamentos", o.id, d);
+        if (v.propagar && irmas.length && d.parcela) for (const x of irmas) { const n = { ...x, data: addMesData(d.data, x.parcela - d.parcela), cartaoId: d.cartaoId, contaId: d.contaId, categoriaId: d.categoriaId, subgrupo: d.subgrupo, descricao: d.descricao === o.descricao ? x.descricao : d.descricao.replace(/\s*(parc(ela)?\.?\s*)?\d{1,2}\s*(\/|de)\s*\d{1,2}/i, "").trim() || x.descricao };
+          if (d.valor !== o.valor && Math.abs(x.valor - o.valor) < 0.005) n.valor = d.valor; delete n.faturaRef; await store.set("lancamentos", x.id, n); }
+        if (v.propagar && irmas.length) toast(`Compra ajustada: ${irmas.length + 1} parcelas atualizadas.`);
+        return; }
       const rep = v.tipo === "transferencia" ? "variavel" : v.repetir;
       if (rep === "variavel") return void await store.add("lancamentos", { ...b, recorrencia: "variavel" });
       const g = uid();
