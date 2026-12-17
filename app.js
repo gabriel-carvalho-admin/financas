@@ -1819,7 +1819,7 @@ const tipoVeic = l => { const t = `${l.subgrupo || ""} ${l.descricao || ""} ${ca
   if (/pneu|alinhamento|balanceamento|calibra|c[aâ]mara de ar|rodas?\b/i.test(t)) return "pneu";
   if (/manuten|oficina|[oó]leo|revis|freio|bateria|mec[aâ]nic|pe[cç]a|filtro|suspens|embreagem|correia|vela|lanternagem|funilaria|el[eé]trica|reparo/i.test(t)) return "manut"; return "outros"; };
 /* ---------- formulários ---------- */
-function openForm({ title, fields, values = {}, onSave, onDelete, delLabel = "Excluir", extra }) {
+function openForm({ title, fields, values = {}, onSave, onDelete, delLabel = "Excluir", extra, askDel }) {
   const v = { ...values }, box = $("#modal");
   const vis = f => !f.when || f.when(v);
   const opts = f => (typeof f.options === "function" ? f.options(v) : f.options);
@@ -1852,6 +1852,7 @@ function openForm({ title, fields, values = {}, onSave, onDelete, delLabel = "Ex
       if (t.dataset.emo) return abrirEmojis(e2 => { v[t.dataset.emo] = e2; $("#fb", box).innerHTML = body(); });
       if (t.dataset.seg) { v[t.dataset.seg] = t.dataset.v; $("#fb", box).innerHTML = body(); return; }
       if (t.dataset.x === "close") return close();
+      if (t.dataset.x === "del" && askDel) return askDel();
       if (!conf || conf !== t.dataset.x) { conf = t.dataset.x; t.textContent = "Confirmar exclusão"; return; }
       await (t.dataset.x === "del" ? onDelete() : extra.fn()); close();
     };
@@ -1927,7 +1928,10 @@ function formLanc(orig, cartaoId, pessoaId, dataPre, veiculoId) {
         valor: !porParcela && a + i === n ? r2(valor - cada * (n - 1)) : cada, parcela: a + i, parcelas: n })));
     },
     onDelete: ed ? () => store.del("lancamentos", o.id) : null,
-    extra: ed && o.grupoId ? { label: "Excluir este e os próximos", fn: () => store.del("lancamentos", S.data.lancamentos.filter(l => l.grupoId === o.grupoId && l.data >= o.data).map(l => l.id)) } : null
+    askDel: irmas.length ? () => { const n = irmas.length + 1, prox = irmas.filter(x => x.parcela > o.parcela).length + 1;
+      $("#modal2").innerHTML = `<div class="ov" data-act="fechar2"><div class="modal" style="max-width:440px"><h2>Excluir compra parcelada</h2><p class="mut">“${esc(o.descricao)}” tem ${n} parcelas (esta é a ${o.parcela}/${o.parcelas}). O que excluir?</p>
+        <div style="display:flex;flex-direction:column;gap:8px"><button class="btn danger" data-act="delParc" data-m="todas" data-id="${o.id}">Todas as ${n} parcelas da compra</button>${prox > 1 && prox < n ? `<button class="btn danger" data-act="delParc" data-m="proximas" data-id="${o.id}">Esta e as próximas (${prox})</button>` : ""}<button class="btn ghost" data-act="delParc" data-m="uma" data-id="${o.id}">Só esta parcela</button><button class="btn ghost" data-act="fechar2" data-force="1">Cancelar</button></div></div></div>`; } : null,
+    extra: ed && o.grupoId && !irmas.length ? { label: "Excluir este e os próximos", fn: () => store.del("lancamentos", S.data.lancamentos.filter(l => l.grupoId === o.grupoId && l.data >= o.data).map(l => l.id)) } : null
   });
 }
 const crud = (col, title, fields, defaults, prep, podeExcluir, depois) => id => {
@@ -2466,6 +2470,9 @@ const A = {
   wHide: d => salvarPainel({ oculto: [...new Set([...(layoutP().oculto || []), d.id])] }), wShow: d => salvarPainel({ oculto: (layoutP().oculto || []).filter(x => x !== d.id) }),
   wReset: () => store.set("config", painelChave(), { ordem: [], w: {}, h: {}, oculto: [] }),
   wMove: d => { const ids = [...$$(".dash2 .wd")].map(n => n.dataset.w), i = ids.indexOf(d.id), j = i + Number(d.d); if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; salvarPainel({ ordem: [...ids, ...(layoutP().ordem || []).filter(x => !ids.includes(x))] }); },
+  delParc: async d => { const o = by("lancamentos", d.id); if (!o) return; const mesma = l => l.parcelas === o.parcelas && l.parcela && ((o.grupoId && l.grupoId === o.grupoId) || chaveSerie(l) === chaveSerie(o));
+    const ids = (d.m === "uma" ? [o] : S.data.lancamentos.filter(l => l.id === o.id || (l.tipo === "despesa" && mesma(l) && (d.m === "todas" || l.parcela >= o.parcela)))).map(l => l.id);
+    await store.del("lancamentos", ids); $("#modal2").innerHTML = ""; $("#modal").innerHTML = ""; toast(ids.length === 1 ? "Parcela excluída." : `${ids.length} parcelas excluídas.`); },
   fechar2: (d, e) => { if (d.force || e.target.classList.contains("ov")) $("#modal2").innerHTML = ""; }, verNota: d => { const l = by("lancamentos", d.id); if (l?.nota) verNotaImg(l.nota, l.descricao); },
   fechar: (d, e) => { if (d.force || e.target.classList.contains("ov")) { $("#modal").innerHTML = ""; IMP = null; } },
   dark: () => { const on = document.documentElement.classList.toggle("dark"); try { localStorage.setItem("mf-dark", on ? "1" : "0"); } catch (e) {} render(); },
