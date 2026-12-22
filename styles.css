@@ -452,3 +452,4 @@ td.lkc{cursor:pointer}td.lkc:hover{background:var(--soft)}
 /* área de colar boletos (no iPhone, colar exige tocar e segurar num campo) */
 .bolcola{border:1.5px dashed var(--line);border-radius:12px;padding:12px;margin:0 0 10px;text-align:center;color:var(--mut);font-size:13px;min-height:20px;outline:0;caret-color:transparent;-webkit-user-select:text;user-select:text}
 .bolcola:empty:before{content:attr(data-ph)}.bolcola:focus{border-color:var(--pri)}
+.ord{display:inline-flex;gap:4px}.alt{color:var(--mut);white-space:nowrap}

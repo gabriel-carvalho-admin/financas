@@ -71,7 +71,7 @@ const CATS_PADRAO = [
 ];
 
 /* ---------- estado ---------- */
-const S = { dvRef: hoje(), dv: "todos", priv: false, menu: false, per: "mes", ref: hoje(), cartao: null, proj: null, user: null, demo: false, mes: ymOf(hoje()), view: "inicio", filtro: "todos", busca: "", aba: "despesa", carregado: false,
+const S = { dvRef: hoje(), dv: "todos", priv: false, menu: false, per: "mes", ref: hoje(), cartao: null, proj: null, user: null, demo: false, mes: ymOf(hoje()), view: "inicio", filtro: "todos", ordem: (() => { try { return localStorage.getItem("mf-ord-lanc") === "data" ? "data" : "alteracao"; } catch (e) { return "alteracao"; } })(), busca: "", aba: "despesa", carregado: false,
   data: { ...Object.fromEntries(COLS.map(c => [c, []])), energiaH: [] } };
 let store = null, fb = null, pend = false;
 const render = () => { if (pend) return; pend = true; const go = () => { pend = false; draw(); }; document.hidden ? setTimeout(go, 0) : requestAnimationFrame(go); };
@@ -84,12 +84,14 @@ try { const p = localStorage.getItem("mf-per"); if (["dia", "semana", "mes", "an
 try { if (localStorage.getItem("mf-dark") === "1") document.documentElement.classList.add("dark"); } catch (e) {}
 
 /* ---------- armazenamento ---------- */
+// data e hora da última alteração de cada lançamento
+const carimbo = (col, o) => col === "lancamentos" ? { ...o, alteradoEm: new Date().toISOString() } : o;
 function demoStore() {
   const D = S.data;
   return {
-    async add(col, o) { const id = uid(); D[col].push({ ...o, id }); render(); return id; },
-    async addMany(col, arr) { arr.forEach(o => D[col].push({ ...o, id: uid() })); render(); },
-    async set(col, id, o) { const i = D[col].findIndex(x => x.id === id); if (i >= 0) D[col][i] = { ...o, id }; else D[col].push({ ...o, id }); render(); },
+    async add(col, o) { const id = uid(); D[col].push({ ...carimbo(col, o), id }); render(); return id; },
+    async addMany(col, arr) { arr.forEach(o => D[col].push({ ...carimbo(col, o), id: uid() })); render(); },
+    async set(col, id, o) { const i = D[col].findIndex(x => x.id === id); o = carimbo(col, o); if (i >= 0) D[col][i] = { ...o, id }; else D[col].push({ ...o, id }); render(); },
     async del(col, ids) { ids = [].concat(ids); D[col] = D[col].filter(x => !ids.includes(x.id)); render(); }
   };
 }
@@ -105,9 +107,9 @@ function fireStore(u) {
   F.onSnapshot(F.query(base("energiaHist"), F.orderBy("t", "desc"), F.limit(72)), snap => { S.data.energiaH = snap.docs.map(d => ({ ...d.data(), id: d.id })); render(); }, () => {});
   const lote = async (col, arr, fn) => { for (let i = 0; i < arr.length; i += 400) { const b = F.writeBatch(db); arr.slice(i, i + 400).forEach(x => fn(b, x)); await b.commit(); } };
   return {
-    add: (col, o) => F.addDoc(base(col), limpo(o)).then(r => r.id),
-    addMany: (col, arr) => lote(col, arr, (b, o) => b.set(F.doc(base(col)), limpo(o))),
-    set: (col, id, o) => F.setDoc(F.doc(base(col), id), limpo(o)),
+    add: (col, o) => F.addDoc(base(col), limpo(carimbo(col, o))).then(r => r.id),
+    addMany: (col, arr) => lote(col, arr, (b, o) => b.set(F.doc(base(col)), limpo(carimbo(col, o)))),
+    set: (col, id, o) => F.setDoc(F.doc(base(col), id), limpo(carimbo(col, o))),
     del: (col, ids) => lote(col, [].concat(ids), (b, id) => b.delete(F.doc(base(col), id)))
   };
 }
@@ -623,11 +625,12 @@ const sub = l => {
   return [(l.nota ? "📎 " : "") + cat(l.categoriaId).nome + (l.subgrupo ? " › " + l.subgrupo : ""), onde, by("pessoas", l.pessoaId)?.nome, l.veiculoId ? "🚗 " + (by("veiculos", l.veiculoId)?.nome || "") + (l.km ? " · " + Number(l.km).toLocaleString("pt-BR") + " km" : "") + (l.litros ? " · " + String(l.litros).replace(".", ",") + " L" + (l.cheio === false ? " (parcial)" : "") : "") : "", l.parcelas ? `${l.parcela}/${l.parcelas}${l.projetada ? " (prevista)" : ""}` : l.recorrencia === "fixa" ? "fixa" : ""].filter(Boolean).map(esc).join(" · ");
 };
 const fatHint = l => l.cartaoId && modoFatura() && fatMes(l) !== ymOf(l.data) ? ` · <b>fatura de ${MESES[Number(fatMes(l).slice(5)) - 1].toLowerCase()}</b>` : "";
+const altTxt = l => { if (!l.alteradoEm) return ""; const d = new Date(l.alteradoEm); if (isNaN(d)) return ""; const p = n => String(n).padStart(2, "0"); return ` · <span class="alt" title="Última alteração">✎ ${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${p(d.getHours())}:${p(d.getMinutes())}</span>`; };
 const linha = (l, sel) => {
   const c = l.tipo === "transferencia" ? { icone: "⇄", cor: "#5b6ee0" } : l.reembolso ? { icone: "↩", cor: by("pessoas", l.pessoaId)?.cor || "#2e9e5b" } : cat(l.emprestimo ? "__emp" : l.categoriaId);
   const sinal = l.tipo === "receita" ? "pos" : l.tipo === "despesa" ? "neg" : "";
-  if (sel instanceof Set) return `<div class="row ${sel.has(l.id) ? "selr" : ""}" data-act="selL" data-id="${l.id}"><span class="ck ${sel.has(l.id) ? "on" : ""}">✓</span>${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}${l.estornado ? ` <small class="mut">↩ estornado ${brl(l.estornado)}</small>` : ""}</div><small>${sub(l)}${fatHint(l)}</small></div><span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span></div>`;
-  return `<div class="row" data-act="editL" data-id="${l.id}">${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}</div><small>${sub(l)}${fatHint(l)}</small></div>
+  if (sel instanceof Set) return `<div class="row ${sel.has(l.id) ? "selr" : ""}" data-act="selL" data-id="${l.id}"><span class="ck ${sel.has(l.id) ? "on" : ""}">✓</span>${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}${l.estornado ? ` <small class="mut">↩ estornado ${brl(l.estornado)}</small>` : ""}</div><small>${sub(l)}${fatHint(l)}${altTxt(l)}</small></div><span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span></div>`;
+  return `<div class="row" data-act="editL" data-id="${l.id}">${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}</div><small>${sub(l)}${fatHint(l)}${altTxt(l)}</small></div>
   <span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span>${l.cartaoId ? '<span class="ck" style="border:0;color:var(--mut)">💳</span>' : `<button class="ck ${l.efetivada ? "on" : ""}" data-act="toggleL" data-id="${l.id}" title="Efetivada">✓</button>`}</div>`;
 };
 function lancFiltrados() {
@@ -636,18 +639,20 @@ function lancFiltrados() {
   if (S.filtro === "pendentes") arr = arr.filter(l => !l.efetivada && !l.cartaoId);
   else if (S.filtro !== "todos") arr = arr.filter(l => l.tipo === S.filtro);
   if (q) arr = arr.filter(l => (l.descricao + " " + cat(l.categoriaId).nome + " " + (l.subgrupo || "")).toLowerCase().includes(q));
+  // sem registro de alteração (lançamentos antigos): usa a data da compra como referência
+  if (S.ordem === "alteracao") return arr.sort((a, b) => (b.alteradoEm || b.data).localeCompare(a.alteradoEm || a.data) || b.data.localeCompare(a.data));
   return arr.sort((a, b) => b.data.localeCompare(a.data) || a.descricao.localeCompare(b.descricao));
 }
 function listaLanc() {
   const arr = lancFiltrados(), sel = S.sel, edit = arr.filter(l => l.tipo !== "transferencia");
   if (!arr.length) return '<div class="empty">Nenhum lançamento. Toque em + para adicionar.</div>';
   let h = sel ? `<div class="selbar"><b>${sel.size} ${sel.size === 1 ? "selecionado" : "selecionados"}</b><span class="sp"></span><button class="link" data-act="selTodos">${edit.every(l => sel.has(l.id)) ? "Desmarcar todos" : "Marcar todos"} (${edit.length})</button><button class="btn" data-act="selAplicar" ${sel.size ? "" : "disabled"}>Alterar grupo / subgrupo</button></div>` : "", d = "";
-  for (const l of arr) { if (l.data !== d) { d = l.data; h += `<div class="day">${dataBR(d)}</div>`; } h += l.tipo === "transferencia" && sel ? linha(l) : linha(l, sel); }
+  for (const l of arr) { if (S.ordem === "data" && l.data !== d) { d = l.data; h += `<div class="day">${dataBR(d)}</div>`; } h += l.tipo === "transferencia" && sel ? linha(l) : linha(l, sel); }
   const rec = total(arr.filter(l => l.tipo === "receita")), des = total(arr.filter(l => l.tipo === "despesa"));
   return h + `<div class="sum"><span>Receitas: <b class="pos">${brl(rec)}</b></span><span>Despesas: <b class="neg">${brl(des)}</b></span><span>Resultado: <b class="${cls(rec - des)}">${brl(rec - des)}</b></span></div>`;
 }
 V.lancamentos = () => `<div class="tools">${[["todos", "Todos"], ["despesa", "Despesas"], ["receita", "Receitas"], ["transferencia", "Transf."], ["pendentes", "Pendentes"]].map(([k, n]) => `<button class="pill ${S.filtro === k ? "on" : ""}" data-act="filtro" data-v="${k}">${n}</button>`).join("")}
-  <input class="search" id="busca" placeholder="Pesquisar" value="${esc(S.busca)}"><button class="pill ${S.sel ? "on" : ""}" data-act="selModo" title="Selecionar vários lançamentos para trocar o grupo e o subgrupo de uma vez">☑ Selecionar</button></div><div class="card" id="lista">${listaLanc()}</div>`;
+  <input class="search" id="busca" placeholder="Pesquisar" value="${esc(S.busca)}"><span class="seg ord" title="Como ordenar a lista">${[["alteracao", "Última alteração"], ["data", "Data da compra"]].map(([k, n]) => `<button class="pill ${S.ordem === k ? "on" : ""}" data-act="ordemL" data-v="${k}">${n}</button>`).join("")}</span><button class="pill ${S.sel ? "on" : ""}" data-act="selModo" title="Selecionar vários lançamentos para trocar o grupo e o subgrupo de uma vez">☑ Selecionar</button></div><div class="card" id="lista">${listaLanc()}</div>`;
 
 function stFatura(c, m = S.mes) {
   const paga = c.pagas?.[m], ft = fatTotal(c.id, m), fech = fechData(c, m), venc = dataNoMes(m, c.vencimento || 10), fechada = hoje() > fech;
@@ -2319,6 +2324,7 @@ const A = {
     render(); },
   per: d => { S.per = d.v; if (ymOf(S.ref) !== S.mes) S.ref = S.mes === ymOf(hoje()) ? hoje() : `${S.mes}-01`; try { localStorage.setItem("mf-per", S.per); } catch (e) {} render(); },
   filtro: d => { S.filtro = d.v; render(); },
+  ordemL: d => { S.ordem = d.v === "data" ? "data" : "alteracao"; try { localStorage.setItem("mf-ord-lanc", S.ordem); } catch (e) {} render(); },
   aba: d => { S.aba = d.v; render(); },
   novo: d => S.view === "objetivos" ? formObj() : S.view === "energia" ? formEnergia() : S.view === "meusprojetos" ? formMeuProj() : S.view === "dilcar" && !d.cartao && !d.pessoa ? (S.proj && by("projetos", S.proj) ? formMov("gasto") : formProjeto()) : formLanc(null, d.cartao || (S.view === "cartoes" && S.cartao && by("cartoes", S.cartao) ? S.cartao : undefined), d.pessoa, undefined, d.veiculo),
   cartSub: d => { const it = itensCartoes(d.card, S.mes).filter(l => (l.emprestimo ? "__emp" : l.categoriaId || "") === d.id), c = cat(d.id), mp = new Map();
