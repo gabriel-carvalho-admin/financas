@@ -453,3 +453,65 @@ td.lkc{cursor:pointer}td.lkc:hover{background:var(--soft)}
 .bolcola{border:1.5px dashed var(--line);border-radius:12px;padding:12px;margin:0 0 10px;text-align:center;color:var(--mut);font-size:13px;min-height:20px;outline:0;caret-color:transparent;-webkit-user-select:text;user-select:text}
 .bolcola:empty:before{content:attr(data-ph)}.bolcola:focus{border-color:var(--pri)}
 .ord{display:inline-flex;gap:4px}.alt{color:var(--mut);white-space:nowrap}
+/* ---------- lançamento rápido (lancar.js) ---------- */
+.toast{z-index:80}.toast button{margin-left:12px;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:4px 0}
+.toast:has(button){display:flex;align-items:center;white-space:nowrap;max-width:calc(100vw - 24px)}
+body:has(.lqo) .toast{bottom:auto;top:calc(10px + env(safe-area-inset-top))}
+.ov.lqo{z-index:36}
+.modal.lq{--lq:var(--bad);display:flex;flex-direction:column;max-width:640px;padding:0;overflow:hidden}
+.lq[data-tipo=receita]{--lq:var(--ok)}.lq[data-tipo=transferencia]{--lq:var(--ink)}
+.lq-top{display:flex;align-items:center;gap:8px;padding:14px 16px 0}
+.lq-seg{flex:1;display:flex;gap:2px;background:var(--soft);border-radius:12px;padding:3px}
+.lq-seg button{flex:1;height:38px;border-radius:10px;font-weight:600;color:var(--mut)}
+.lq-seg button.on{background:var(--card);color:var(--lq);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.lq-x{width:40px;height:40px;border-radius:50%;color:var(--mut);font-size:16px;flex:none}
+.lq-val{text-align:center;padding:12px 16px 8px;min-height:78px}
+.lq-val label{display:inline-flex;align-items:baseline;gap:8px;color:var(--lq);max-width:100%}
+.lq-val span{font-size:19px;font-weight:600;opacity:.75}
+.lq-val input{border:0;outline:0;background:none;padding:0;color:inherit;font-size:42px;line-height:1.15;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;min-width:0;max-width:78vw}
+.lq-val input::placeholder{color:inherit;opacity:.35}.lq-val input[readonly]{caret-color:transparent}
+.lq-val small{display:block;color:var(--mut);font-size:13px;min-height:0}
+.lq-corpo{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 8px}
+.lq-desc{width:100%;height:48px;border:1px solid var(--line);border-radius:14px;padding:0 14px;background:var(--soft);font-size:16px;outline:0}
+.lq-desc:focus{border-color:var(--pri);background:var(--card)}
+.lq-sec:not(:empty){margin-top:10px}#lqs-sub:not(:empty){margin-top:6px}
+.lq-r{display:block;font-size:12px;color:var(--mut);margin-bottom:5px}
+.lq-l{display:flex;gap:6px;flex-wrap:wrap}
+.lq-c{position:relative;display:inline-flex;align-items:center;gap:6px;flex:none;min-height:36px;padding:0 13px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;white-space:nowrap}
+.lq-c i{width:9px;height:9px;border-radius:50%;flex:none}.lq-c small{color:var(--mut);font-size:12px}
+.lq-c.on{border-color:var(--pri);background:color-mix(in srgb,var(--pri) 13%,var(--card));font-weight:600;box-shadow:inset 0 0 0 1px var(--pri)}
+.lq-s:not(.on){background:var(--soft);border-color:transparent}.lq-t{color:var(--mut);border-style:dashed}
+.lq-sub .lq-c{min-height:32px;font-size:13px;padding:0 11px}
+.lq-d input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.lq-dois{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.lq-dois label{font-size:12px;color:var(--mut);display:grid;gap:4px}
+.lq-dois input{height:44px;width:100%;min-width:0;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--card);color:var(--ink);font-size:16px}
+.lq-ck{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;min-height:32px}.lq-ck input{width:18px;height:18px}
+.lq-mais{color:var(--pri);font-weight:600;min-height:40px;display:flex;align-items:center;gap:10px}.lq-mais b{font-size:12px;font-weight:500;color:var(--mut)}
+#lqs-mais .lq-g+.lq-g{margin-top:10px}
+.lq-nota{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}.lq-nota img{width:52px;height:52px;object-fit:cover;border-radius:10px;cursor:pointer}.lq-nota label{cursor:pointer;display:inline-flex;align-items:center}.lq-nota input{display:none}
+.lq-err{color:var(--bad);font-weight:600;font-size:13px;text-align:center}.lq-err:not(:empty){padding:6px 16px}
+.lq-pe{display:flex;gap:10px;padding:10px 16px 16px;border-top:1px solid var(--line)}.lq-pe .btn{height:46px;flex:1}
+.lq-tec{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px 12px 2px;border-top:1px solid var(--line);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.lq-tec button{height:46px;border-radius:12px;background:var(--soft);font-size:21px;font-weight:600;font-variant-numeric:tabular-nums}
+.lq-tec button:active{background:var(--line)}
+.lq-tec+.lq-pe{border-top:0}
+/* com o teclado do aparelho aberto ou com as opções abertas, o teclado de números sai para dar espaço */
+.lq:has(.lq-corpo input:focus) .lq-tec,.lq.lq-aberto .lq-tec{display:none}
+@media(min-width:721px){.lq #lqs-data{display:inline-block;margin-right:24px;vertical-align:top}}
+@media(max-width:720px){
+  .ov.lqo{place-items:end stretch;padding:0;padding-top:env(safe-area-inset-top)}
+  .modal.lq{max-width:none;width:100%;height:100%;max-height:820px;border-radius:22px 22px 0 0;border-bottom:0}
+  .lq-top{padding:12px 12px 0}.lq-val{padding:8px 16px 6px;min-height:66px}
+  /* uma linha por assunto: rola para o lado em vez de empilhar */
+  .lq-l{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:1px 16px;scrollbar-width:none;overscroll-behavior-x:contain}.lq-l::-webkit-scrollbar{display:none}
+  .lq-quebra .lq-l{flex-wrap:wrap}
+  .lq-c{min-height:40px}
+  .lq-pe{padding:8px 12px calc(10px + env(safe-area-inset-bottom))}.lq-pe .btn{height:50px;font-size:15px;padding:0 8px}
+  /* os outros formulários também sobem de baixo, com campos maiores e botões sempre à vista.
+     16px evita que o iPhone dê zoom na tela ao tocar num campo */
+  .ov:has(>form.modal:not(.lq)){place-items:end stretch;padding:0}
+  form.modal:not(.lq){max-width:none;border-radius:22px 22px 0 0;padding-bottom:0}
+  form.modal:not(.lq) :is(input:not([type=checkbox]):not([type=color]),select){height:48px;font-size:16px}
+  form.modal:not(.lq)>.acts{position:sticky;bottom:0;background:var(--card);margin:0 -18px;padding:10px 18px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+}
+@media(max-width:720px) and (max-height:720px){.lq-tec button{height:40px}.lq-val input{font-size:34px}.lq-val{min-height:54px;padding:4px 16px}}

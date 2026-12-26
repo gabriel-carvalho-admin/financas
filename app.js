@@ -1,4 +1,5 @@
 import { iniciarFlutuantes, sincronizarNotas } from "./flutuante.js";
+import { abrirLancar } from "./lancar.js";
 // Meu Financeiro — app de finanças pessoais (Firebase Auth + Firestore)
 const firebaseConfig = {
   apiKey: "AIzaSyBmFTUgIvcMGA9A4B5Py6Rw3SIO7F9E2w0",
@@ -565,6 +566,7 @@ function dxPalLista(q) {
 }
 const dxPalSel = () => $$("#dxpl li[data-act]").forEach((l, i) => { l.classList.toggle("s", i === DXSEL); if (i === DXSEL) l.scrollIntoView({ block: "nearest" }); });
 document.addEventListener("keydown", e => {
+  if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey && !e.altKey && $("#app") && !$("#modal").innerHTML.trim() && !$("#modal2").innerHTML.trim() && !$("#dxpal")?.classList.contains("on") && !e.target.closest?.("input,textarea,select,[contenteditable]")) { e.preventDefault(); A.novo({}); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); dxPalAbrir(); return; }
   if (!$("#dxpal")?.classList.contains("on")) return;
   const n = $$("#dxpl li[data-act]").length;
@@ -1712,7 +1714,7 @@ function draw() {
       <button class="hb" id="bpriv" data-act="priv" aria-label="Modo privado: esconder valores" title="Modo privado">${ico("olho")}</button>
       <div class="mes"><button data-act="mes" data-v="-1" aria-label="Mês anterior">‹</button><span class="lbl" id="mlbl"></span><button data-act="mes" data-v="1" aria-label="Próximo mês">›</button></div>
       <div class="dx-meb"><button class="dx-me" data-act="dxMe" aria-label="Perfil"><span class="dx-av" id="dxav">GC</span><span class="dx-nm" id="dxnm">Gabriel Carvalho</span></button><div class="dx-pop" id="dxpop"><button data-act="dxFoto">Trocar foto</button><button data-act="dxFotoDel">Remover foto</button><button data-act="dxNome">Editar nome</button></div></div><input type="file" id="dxfile" accept="image/*" hidden>
-      <button class="fab" data-act="novo" aria-label="Novo lançamento">+</button></header>
+      <button class="fab" data-act="novo" aria-label="Novo lançamento" title="Novo lançamento (tecla N)">+</button></header>
       <nav class="side" id="side"></nav><main id="main"></main><nav class="bot" id="bot"></nav></div><div id="drawer"></div><div id="dxpal"></div><div id="modal"></div><div id="modal2"></div>`;
     iniciarFlutuantes({ gravar: o => store.set("config", "notas", o) });
   }
@@ -1882,16 +1884,55 @@ function openForm({ title, fields, values = {}, onSave, onDelete, delLabel = "Ex
 const optContas = () => contasOrd().map(c => [c.id, c.nome]);
 const optCats = t => S.data.categorias.filter(c => c.tipo === t).sort((a, b) => a.nome.localeCompare(b.nome)).map(c => [c.id, `${c.icone} ${c.nome}`]);
 
+// Confere os campos de um lançamento e devolve o registro pronto (ou o texto do erro)
+function montarLanc(v, o = {}) {
+  const valor = parseMoney(v.valor); if (valor <= 0) return "Informe um valor maior que zero.";
+  if (!v.data) return "Informe a data.";
+  const tq = Number(by("veiculos", v.veiculoId)?.tanque) || 0; if (v.tipo === "despesa" && v.veiculoId && tq && parseMoney(v.litros) > tq + 0.005) return `Os litros (${parseMoney(v.litros)} L) passam da capacidade do tanque (${String(tq).replace(".", ",")} L).`;
+  const noCartao = v.tipo === "despesa" && v.origem.startsWith("k:"), id = v.origem.slice(2);
+  if (v.tipo === "transferencia" && v.destino === id) return "Escolha contas diferentes.";
+  return { nota: v.tipo === "despesa" ? v.nota || "" : "", tipo: v.tipo, descricao: v.descricao.trim() || (v.tipo === "transferencia" ? "Transferência" : cat(v.categoriaId).nome), valor, data: v.data,
+    categoriaId: v.tipo === "transferencia" || o.reembolso ? "" : v.categoriaId || "", subgrupo: v.tipo === "transferencia" || o.reembolso ? "" : (v.subgrupo || "").trim(), contaId: noCartao ? "" : id, cartaoId: noCartao ? id : "", contaDestinoId: v.tipo === "transferencia" ? v.destino : "", veiculoId: v.tipo === "despesa" && !o.emprestimo ? v.veiculoId || "" : "", km: v.tipo === "despesa" && !o.emprestimo && v.veiculoId && Number(v.km) > 0 ? Math.round(Number(v.km)) : "", litros: v.tipo === "despesa" && !o.emprestimo && v.veiculoId && parseMoney(v.litros) > 0 ? r2(parseMoney(v.litros)) : "", ...(v.tipo === "despesa" && !o.emprestimo && v.veiculoId && parseMoney(v.litros) > 0 ? { cheio: v.cheio !== false } : {}), pessoaId: v.tipo === "despesa" ? v.pessoaId || "" : o.reembolso ? o.pessoaId : "", efetivada: noCartao ? true : !!v.efetivada };
+}
+// Registros de um lançamento novo: um só, 12 meses (fixa) ou as parcelas que faltam
+function novosLanc(v, b) {
+  const rep = v.tipo === "transferencia" ? "variavel" : v.repetir, g = uid();
+  if (rep === "variavel") return [{ ...b, recorrencia: "variavel" }];
+  const pago = i => b.cartaoId ? true : i === 0 && b.efetivada;
+  if (rep === "fixa") return Array.from({ length: 12 }, (_, i) => ({ ...b, recorrencia: rep, grupoId: g, data: addMesData(v.data, i), efetivada: pago(i) }));
+  // Parcelada: lança da parcela informada até a última, uma por mês a partir da data escolhida
+  const n = Math.max(2, Math.min(120, Math.floor(Number(v.parcelas) || 2))), a = Math.max(1, Math.min(n, Math.floor(Number(v.parcelaAtual) || 1))), porParcela = v.valorTipo === "parcela", cada = porParcela ? b.valor : r2(b.valor / n);
+  return Array.from({ length: n - a + 1 }, (_, i) => ({ ...b, recorrencia: rep, grupoId: g, data: addMesData(v.data, i), efetivada: pago(i),
+    valor: !porParcela && a + i === n ? r2(b.valor - cada * (n - 1)) : cada, parcela: a + i, parcelas: n }));
+}
+function toastDesfazer(msg, desfazer) {
+  document.querySelectorAll(".toast").forEach(x => x.remove());
+  const t = document.createElement("div"), b = document.createElement("button"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg; b.type = "button"; b.textContent = "Desfazer";
+  b.onclick = () => { t.remove(); desfazer(); }; t.append(b); document.body.append(t); setTimeout(() => t.remove(), 6000);
+}
+// Lançamento novo: tela rápida (lancar.js). A tela fecha na hora; sem internet, o Firestore guarda e envia depois.
+function lancarNovo(pre) {
+  abrirLancar({
+    D: S.data, box: $("#modal"), esc, brl, moneyIn, parseMoney, hoje, toast, contasOrd, fotoNota, verNota: verNotaImg, icoVeic: x => VEIC_ICO[x.tipo] || "🚗",
+    subs: id => subsMais(id, [...new Set(S.data.lancamentos.filter(l => l.subgrupo && l.categoriaId === id).map(l => l.subgrupo))]),
+    salvar: (v, reabrir) => {
+      const b = montarLanc(v); if (typeof b === "string") return b;
+      const ls = novosLanc(v, b), id = uid(), g = ls[0].grupoId, so = ls.length === 1 && !g;
+      Promise.resolve(so ? store.set("lancamentos", id, ls[0]) : store.addMany("lancamentos", ls)).catch(e => { document.querySelectorAll(".toast").forEach(x => x.remove()); toast(`Não foi possível salvar “${b.descricao}”: ${e.code || e.message}`); reabrir(); });
+      toastDesfazer(`${b.descricao} · ${brl(ls[0].valor)}${ls.length > 1 ? ` · ${ls.length} meses` : ""}`, () => { Promise.resolve(store.del("lancamentos", so ? [id] : S.data.lancamentos.filter(l => l.grupoId === g).map(l => l.id))).then(() => toast("Lançamento desfeito.")).catch(e => toast("Não foi possível desfazer: " + (e.code || e.message))); });
+      return true;
+    }
+  }, pre);
+}
 function formLanc(orig, cartaoId, pessoaId, dataPre, veiculoId) {
   if (!S.data.contas.length) return toast("Cadastre uma conta primeiro.");
-  const ed = !!orig, o = orig || {};
-  const irmas = ed && o.tipo === "despesa" && o.parcelas > 1 && o.parcela ? S.data.lancamentos.filter(l => l.id !== o.id && l.parcelas === o.parcelas && l.parcela && ((o.grupoId && l.grupoId === o.grupoId) || chaveSerie(l) === chaveSerie(o))) : [];
-  const values = ed ? { propagar: true, tipo: o.tipo, descricao: o.descricao, valor: moneyIn(o.valor), data: o.data, categoriaId: o.categoriaId, origem: o.cartaoId ? "k:" + o.cartaoId : "c:" + o.contaId, pessoaId: o.pessoaId || "", veiculoId: o.veiculoId || "", nota: o.nota || "", km: o.km || "", litros: o.litros ? moneyIn(o.litros) : "", cheio: o.cheio !== false, subgrupo: o.subgrupo || "", destino: o.contaDestinoId, efetivada: o.efetivada, parcelaEd: o.parcela || "", parcelasEd: o.parcelas || "", repetir: "variavel", parcelas: 2 }
-    : { tipo: "despesa", descricao: "", valor: "", data: dataPre || (ymOf(hoje()) === S.mes ? hoje() : `${S.mes}-01`), origem: cartaoId ? "k:" + cartaoId : "c:" + contasOrd()[0].id, pessoaId: pessoaId || "", veiculoId: veiculoId || "", nota: "", km: "", litros: "", cheio: true, subgrupo: "", efetivada: true, repetir: "variavel", parcelas: 2, parcelaAtual: 1, valorTipo: "total" };
+  if (!orig) return lancarNovo({ origem: cartaoId ? "k:" + cartaoId : "", pessoaId, veiculoId, data: dataPre || (ymOf(hoje()) === S.mes ? "" : `${S.mes}-01`) });
+  const o = orig;
+  const irmas = o.tipo === "despesa" && o.parcelas > 1 && o.parcela ? S.data.lancamentos.filter(l => l.id !== o.id && l.parcelas === o.parcelas && l.parcela && ((o.grupoId && l.grupoId === o.grupoId) || chaveSerie(l) === chaveSerie(o))) : [];
+  const values = { propagar: true, tipo: o.tipo, descricao: o.descricao, valor: moneyIn(o.valor), data: o.data, categoriaId: o.categoriaId, origem: o.cartaoId ? "k:" + o.cartaoId : "c:" + o.contaId, pessoaId: o.pessoaId || "", veiculoId: o.veiculoId || "", nota: o.nota || "", km: o.km || "", litros: o.litros ? moneyIn(o.litros) : "", cheio: o.cheio !== false, subgrupo: o.subgrupo || "", destino: o.contaDestinoId, efetivada: o.efetivada, parcelaEd: o.parcela || "", parcelasEd: o.parcelas || "" };
   openForm({
-    title: ed ? "Editar lançamento" : "Novo lançamento", values,
+    title: "Editar lançamento", values,
     fields: [
-      { k: "tipo", type: "seg", options: [["despesa", "Despesa"], ["receita", "Receita"], ["transferencia", "Transferência"]], when: () => !ed },
       { k: "descricao", label: "Descrição" }, { k: "valor", label: "Valor (R$)", type: "money" }, { k: "data", label: "Data", type: "date" },
       { k: "categoriaId", label: "Categoria (grupo)", type: "select", redraw: true, options: v => optCats(v.tipo), when: v => v.tipo !== "transferencia" && !o.reembolso },
       { k: "subgrupo", label: "Subgrupo (opcional — ex.: Gasolina, Farmácia)", list: v => subsMais(v.categoriaId, [...new Set(S.data.lancamentos.filter(l => l.subgrupo && l.categoriaId === v.categoriaId).map(l => l.subgrupo))].sort((a, b) => a.localeCompare(b))), when: v => v.tipo !== "transferencia" && !o.reembolso },
@@ -1906,46 +1947,27 @@ function formLanc(orig, cartaoId, pessoaId, dataPre, veiculoId) {
       { k: "destino", label: "Conta de destino", type: "select", options: optContas, when: v => v.tipo === "transferencia" },
       { k: "nota", label: "Nota fiscal (foto)", type: "foto", when: v => v.tipo === "despesa" && !o.emprestimo },
       { k: "efetivada", label: "Já foi paga / recebida", type: "check", when: v => !(v.tipo === "despesa" && v.origem?.startsWith("k:")) },
-      { k: "repetir", label: "Repetição", type: "select", redraw: true, options: [["variavel", "Não repete"], ["fixa", "Fixa mensal (próximos 12 meses)"], ["parcelada", "Parcelada"]], when: v => !ed && v.tipo !== "transferencia" },
-      { k: "parcelas", label: "Em quantas vezes foi parcelado", type: "number", when: v => !ed && v.tipo !== "transferencia" && v.repetir === "parcelada" },
-      { k: "parcelaAtual", label: "Qual parcela é esta (1 = a primeira)", type: "number", when: v => !ed && v.tipo !== "transferencia" && v.repetir === "parcelada" },
-      { k: "valorTipo", label: "O valor informado acima é", type: "select", options: [["total", "o total da compra (o app divide pelas parcelas)"], ["parcela", "o valor de cada parcela"]], when: v => !ed && v.tipo !== "transferencia" && v.repetir === "parcelada" },
-      { k: "propagar", label: `Aplicar a data, o cartão/conta, a categoria e o nome também às outras ${irmas.length} parcelas desta compra`, type: "check", when: v => ed && irmas.length > 0 },
-      { k: "parcelaEd", label: "Parcela nº (deixe vazio se não é parcelado)", type: "number", when: v => ed && v.tipo === "despesa" && !o.emprestimo },
-      { k: "parcelasEd", label: "De quantas parcelas", type: "number", when: v => ed && v.tipo === "despesa" && !o.emprestimo }
+      { k: "propagar", label: `Aplicar a data, o cartão/conta, a categoria e o nome também às outras ${irmas.length} parcelas desta compra`, type: "check", when: () => irmas.length > 0 },
+      { k: "parcelaEd", label: "Parcela nº (deixe vazio se não é parcelado)", type: "number", when: v => v.tipo === "despesa" && !o.emprestimo },
+      { k: "parcelasEd", label: "De quantas parcelas", type: "number", when: v => v.tipo === "despesa" && !o.emprestimo }
     ],
     onSave: async v => {
-      const valor = parseMoney(v.valor); if (valor <= 0) { toast("Informe um valor maior que zero."); return false; }
-      if (!v.data) { toast("Informe a data."); return false; }
-      const tq = Number(by("veiculos", v.veiculoId)?.tanque) || 0; if (v.tipo === "despesa" && v.veiculoId && tq && parseMoney(v.litros) > tq + 0.005) { toast(`Os litros (${parseMoney(v.litros)} L) passam da capacidade do tanque (${String(tq).replace(".", ",")} L).`); return false; }
-      const noCartao = v.tipo === "despesa" && v.origem.startsWith("k:"), id = v.origem.slice(2);
-      if (v.tipo === "transferencia" && v.destino === id) { toast("Escolha contas diferentes."); return false; }
-      const b = { nota: v.tipo === "despesa" ? v.nota || "" : "", tipo: v.tipo, descricao: v.descricao.trim() || (v.tipo === "transferencia" ? "Transferência" : cat(v.categoriaId).nome), valor, data: v.data,
-        categoriaId: v.tipo === "transferencia" || o.reembolso ? "" : v.categoriaId || "", subgrupo: v.tipo === "transferencia" || o.reembolso ? "" : (v.subgrupo || "").trim(), contaId: noCartao ? "" : id, cartaoId: noCartao ? id : "", contaDestinoId: v.tipo === "transferencia" ? v.destino : "", veiculoId: v.tipo === "despesa" && !o.emprestimo ? v.veiculoId || "" : "", km: v.tipo === "despesa" && !o.emprestimo && v.veiculoId && Number(v.km) > 0 ? Math.round(Number(v.km)) : "", litros: v.tipo === "despesa" && !o.emprestimo && v.veiculoId && parseMoney(v.litros) > 0 ? r2(parseMoney(v.litros)) : "", ...(v.tipo === "despesa" && !o.emprestimo && v.veiculoId && parseMoney(v.litros) > 0 ? { cheio: v.cheio !== false } : {}), pessoaId: v.tipo === "despesa" ? v.pessoaId || "" : o.reembolso ? o.pessoaId : "", efetivada: noCartao ? true : !!v.efetivada };
-      if (ed) { const d = { ...o, ...b };
-        if (v.tipo === "despesa" && !o.emprestimo) { const pt = Math.floor(Number(v.parcelasEd) || 0), pa = Math.floor(Number(v.parcelaEd) || 0);
-          if (pt > 1 && pa >= 1 && pa <= pt) Object.assign(d, { parcela: pa, parcelas: pt, recorrencia: "parcelada" });
-          else if (String(v.parcelaEd ?? "").trim() === "" && String(v.parcelasEd ?? "").trim() === "") { delete d.parcela; delete d.parcelas; if (d.recorrencia === "parcelada") d.recorrencia = "variavel"; }
-          else { toast("Confira a parcela: o número precisa estar entre 1 e o total."); return false; } }
-        await store.set("lancamentos", o.id, d);
-        if (v.propagar && irmas.length && d.parcela) for (const x of irmas) { const n = { ...x, data: addMesData(d.data, x.parcela - d.parcela), cartaoId: d.cartaoId, contaId: d.contaId, categoriaId: d.categoriaId, subgrupo: d.subgrupo, descricao: d.descricao === o.descricao ? x.descricao : d.descricao.replace(/\s*(parc(ela)?\.?\s*)?\d{1,2}\s*(\/|de)\s*\d{1,2}/i, "").trim() || x.descricao };
-          if (d.valor !== o.valor && Math.abs(x.valor - o.valor) < 0.005) n.valor = d.valor; delete n.faturaRef; await store.set("lancamentos", x.id, n); }
-        if (v.propagar && irmas.length) toast(`Compra ajustada: ${irmas.length + 1} parcelas atualizadas.`);
-        return; }
-      const rep = v.tipo === "transferencia" ? "variavel" : v.repetir;
-      if (rep === "variavel") return void await store.add("lancamentos", { ...b, recorrencia: "variavel" });
-      const g = uid();
-      if (rep === "fixa") return void await store.addMany("lancamentos", Array.from({ length: 12 }, (_, i) => ({ ...b, recorrencia: rep, grupoId: g, data: addMesData(v.data, i), efetivada: noCartao ? true : i === 0 && b.efetivada })));
-      // Parcelada: lança da parcela informada até a última, uma por mês a partir da data escolhida
-      const n = Math.max(2, Math.min(120, Math.floor(Number(v.parcelas) || 2))), a = Math.max(1, Math.min(n, Math.floor(Number(v.parcelaAtual) || 1))), porParcela = v.valorTipo === "parcela", cada = porParcela ? valor : r2(valor / n);
-      await store.addMany("lancamentos", Array.from({ length: n - a + 1 }, (_, i) => ({ ...b, recorrencia: rep, grupoId: g, data: addMesData(v.data, i), efetivada: noCartao ? true : i === 0 && b.efetivada,
-        valor: !porParcela && a + i === n ? r2(valor - cada * (n - 1)) : cada, parcela: a + i, parcelas: n })));
+      const b = montarLanc(v, o); if (typeof b === "string") { toast(b); return false; }
+      const d = { ...o, ...b };
+      if (v.tipo === "despesa" && !o.emprestimo) { const pt = Math.floor(Number(v.parcelasEd) || 0), pa = Math.floor(Number(v.parcelaEd) || 0);
+        if (pt > 1 && pa >= 1 && pa <= pt) Object.assign(d, { parcela: pa, parcelas: pt, recorrencia: "parcelada" });
+        else if (String(v.parcelaEd ?? "").trim() === "" && String(v.parcelasEd ?? "").trim() === "") { delete d.parcela; delete d.parcelas; if (d.recorrencia === "parcelada") d.recorrencia = "variavel"; }
+        else { toast("Confira a parcela: o número precisa estar entre 1 e o total."); return false; } }
+      await store.set("lancamentos", o.id, d);
+      if (v.propagar && irmas.length && d.parcela) for (const x of irmas) { const n = { ...x, data: addMesData(d.data, x.parcela - d.parcela), cartaoId: d.cartaoId, contaId: d.contaId, categoriaId: d.categoriaId, subgrupo: d.subgrupo, descricao: d.descricao === o.descricao ? x.descricao : d.descricao.replace(/\s*(parc(ela)?\.?\s*)?\d{1,2}\s*(\/|de)\s*\d{1,2}/i, "").trim() || x.descricao };
+        if (d.valor !== o.valor && Math.abs(x.valor - o.valor) < 0.005) n.valor = d.valor; delete n.faturaRef; await store.set("lancamentos", x.id, n); }
+      if (v.propagar && irmas.length) toast(`Compra ajustada: ${irmas.length + 1} parcelas atualizadas.`);
     },
-    onDelete: ed ? () => store.del("lancamentos", o.id) : null,
+    onDelete: () => store.del("lancamentos", o.id),
     askDel: irmas.length ? () => { const n = irmas.length + 1, prox = irmas.filter(x => x.parcela > o.parcela).length + 1;
       $("#modal2").innerHTML = `<div class="ov" data-act="fechar2"><div class="modal" style="max-width:440px"><h2>Excluir compra parcelada</h2><p class="mut">“${esc(o.descricao)}” tem ${n} parcelas (esta é a ${o.parcela}/${o.parcelas}). O que excluir?</p>
         <div style="display:flex;flex-direction:column;gap:8px"><button class="btn danger" data-act="delParc" data-m="todas" data-id="${o.id}">Todas as ${n} parcelas da compra</button>${prox > 1 && prox < n ? `<button class="btn danger" data-act="delParc" data-m="proximas" data-id="${o.id}">Esta e as próximas (${prox})</button>` : ""}<button class="btn ghost" data-act="delParc" data-m="uma" data-id="${o.id}">Só esta parcela</button><button class="btn ghost" data-act="fechar2" data-force="1">Cancelar</button></div></div></div>`; } : null,
-    extra: ed && o.grupoId && !irmas.length ? { label: "Excluir este e os próximos", fn: () => store.del("lancamentos", S.data.lancamentos.filter(l => l.grupoId === o.grupoId && l.data >= o.data).map(l => l.id)) } : null
+    extra: o.grupoId && !irmas.length ? { label: "Excluir este e os próximos", fn: () => store.del("lancamentos", S.data.lancamentos.filter(l => l.grupoId === o.grupoId && l.data >= o.data).map(l => l.id)) } : null
   });
 }
 const crud = (col, title, fields, defaults, prep, podeExcluir, depois) => id => {
