@@ -99,7 +99,7 @@ const lembrada = t => { try { return localStorage.getItem("mf-origem-" + t) || "
 export function abrirLancar(ctx, pre = {}, st0 = null) {
   const { D, esc, brl, box, toast } = ctx, hoje = ctx.hoje(), toque = matchMedia("(pointer:coarse)").matches;
   // pad: pontos de partida (dia, conta ou cartão de quem abriu); perdem para o toque e para o texto
-  const novoSt = (tipo, man = {}, padr = {}) => ({ tipo, pad: padr, cent: null, lerValor: true, desc: "", base: null, man, km: "", litros: "", cheio: true, nota: "", mais: false, todas: false });
+  const novoSt = (tipo, man = {}, padr = {}) => ({ tipo, pad: padr, cent: null, lerValor: true, desc: "", base: null, man: { ...man }, km: "", litros: "", cheio: true, nota: "", mais: false, todas: false });
   const quem = { ...(pre.pessoaId ? { pessoaId: pre.pessoaId } : {}), ...(pre.veiculoId ? { veiculoId: pre.veiculoId } : {}) };
   let st = st0 || novoSt("despesa", quem, { data: pre.data, origem: pre.origem });
   const cacheT = {};
