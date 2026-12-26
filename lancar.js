@@ -89,8 +89,16 @@ export function prever(desc, hist, cats = []) {
   const c = cats.find(x => bate(x.nome)); return c ? { categoriaId: c.id, subgrupo: "" } : null;
 }
 
+const ehAbast = l => Number(l.litros) > 0 || /combust|gasolina|etanol|alcool|diesel|gnv|abastec|posto/.test(plano([l.descricao, l.subgrupo].join(" ")));
+// Abastecimento mais recente: de um veículo, ou de qualquer um se não informar qual
+export const ultimoAbast = (lancs, veiculoId, hoje) => lancs.filter(l => l.tipo === "despesa" && l.veiculoId && (!veiculoId || l.veiculoId === veiculoId) && l.data <= hoje && ehAbast(l))
+  .sort((a, b) => b.data.localeCompare(a.data) || (Number(b.km) || 0) - (Number(a.km) || 0))[0] || null;
+// Maior km já lançado de um veículo (o odômetro só sobe)
+export const ultimoKm = (lancs, veiculoId) => lancs.filter(l => l.veiculoId === veiculoId && Number(l.km) > 0).sort((a, b) => b.km - a.km)[0] || null;
+
 /* ---------- tela ---------- */
-const TIPOS = [["despesa", "Despesa"], ["receita", "Receita"], ["transferencia", "Transferência"]];
+// "abastecer" é uma despesa com veículo, km e litros: grava igual, só a tela é outra
+const TIPOS = [["despesa", "Despesa"], ["receita", "Receita"], ["transferencia", "Transferência", "Transf."], ["abastecer", "⛽ Abastecer"]];
 const CARRO = /combust|gasolina|etanol|diesel|gnv|abastec|posto|transporte|carro|moto|pneu|oficina|oleo|estacionamento/;
 const lembrar = (t, v) => { try { localStorage.setItem("mf-origem-" + t, v); } catch (e) {} };
 const lembrada = t => { try { return localStorage.getItem("mf-origem-" + t) || ""; } catch (e) { return ""; } };
@@ -99,31 +107,39 @@ const lembrada = t => { try { return localStorage.getItem("mf-origem-" + t) || "
 export function abrirLancar(ctx, pre = {}, st0 = null) {
   const { D, esc, brl, box, toast } = ctx, hoje = ctx.hoje(), toque = matchMedia("(pointer:coarse)").matches;
   // pad: pontos de partida (dia, conta ou cartão de quem abriu); perdem para o toque e para o texto
-  const novoSt = (tipo, man = {}, padr = {}) => ({ tipo, pad: padr, cent: null, lerValor: true, desc: "", base: null, man: { ...man }, km: "", litros: "", cheio: true, nota: "", mais: false, todas: false });
+  const novoSt = (tipo, man = {}, padr = {}) => ({ tipo, pad: padr, cent: null, lerValor: true, desc: "", base: null, man: { ...man }, km: "", litros: "", cheio: true, nota: "", mais: false, todas: false, campo: "valor" });
   const quem = { ...(pre.pessoaId ? { pessoaId: pre.pessoaId } : {}), ...(pre.veiculoId ? { veiculoId: pre.veiculoId } : {}) };
-  let st = st0 || novoSt("despesa", quem, { data: pre.data, origem: pre.origem });
+  let st = st0 || novoSt(pre.tipo || "despesa", quem, { data: pre.data, origem: pre.origem });
+  const real = () => st.tipo === "abastecer" ? "despesa" : st.tipo, digitos = v => String(v || "").replace(/\D/g, "");
   const cacheT = {};
   // listas por tipo: não mudam enquanto a tela está aberta, então são calculadas uma vez
   const listas = () => cacheT[st.tipo] ||= (() => {
-    const ls = D.lancamentos.filter(l => l.tipo === st.tipo), uo = usoRecente(ls, origemDe, hoje), uc = usoRecente(ls, l => l.categoriaId, hoje), up = usoRecente(ls, l => l.pessoaId, hoje), ud = usoRecente(ls, l => l.contaDestinoId, hoje);
+    const ls = D.lancamentos.filter(l => l.tipo === real()), uo = usoRecente(ls, origemDe, hoje), uc = usoRecente(ls, l => l.categoriaId, hoje), up = usoRecente(ls, l => l.pessoaId, hoje), ud = usoRecente(ls, l => l.contaDestinoId, hoje);
     const contas = ctx.contasOrd().map(c => ({ v: "c:" + c.id, id: c.id, nome: c.nome, cor: c.cor }));
-    const origens = [...contas, ...(st.tipo === "despesa" ? D.cartoes.map(c => ({ v: "k:" + c.id, nome: c.nome, cor: c.cor, cartao: true })) : [])].sort((a, b) => uo(b.v) - uo(a.v));
-    const cats = D.categorias.filter(c => c.tipo === st.tipo).sort((a, b) => uc(b.id) - uc(a.id) || a.nome.localeCompare(b.nome)).map(c => ({ ...c, subs: ctx.subs(c.id) }));
+    const origens = [...contas, ...(real() === "despesa" ? D.cartoes.map(c => ({ v: "k:" + c.id, nome: c.nome, cor: c.cor, cartao: true })) : [])].sort((a, b) => uo(b.v) - uo(a.v));
+    const cats = D.categorias.filter(c => c.tipo === real()).sort((a, b) => uc(b.id) - uc(a.id) || a.nome.localeCompare(b.nome)).map(c => ({ ...c, subs: ctx.subs(c.id) }));
     const existe = x => (!x.origem || origens.some(o => o.v === x.origem)) && (!x.categoriaId || cats.some(c => c.id === x.categoriaId)) && (!x.pessoaId || D.pessoas.some(p => p.id === x.pessoaId)) && (!x.veiculoId || D.veiculos.some(p => p.id === x.veiculoId));
-    const hist = historico(ls, st.tipo, hoje).filter(existe).filter(x => (!pre.pessoaId || x.pessoaId === pre.pessoaId) && (!pre.veiculoId || x.veiculoId === pre.veiculoId));
+    const hist = historico(ls, real(), hoje).filter(existe).filter(x => (!pre.pessoaId || x.pessoaId === pre.pessoaId) && (!pre.veiculoId || x.veiculoId === pre.veiculoId));
     return { origens, cats, hist, destinos: [...contas].sort((a, b) => ud(b.id) - ud(a.id)), pessoas: [...D.pessoas].sort((a, b) => up(b.id) - up(a.id) || a.nome.localeCompare(b.nome)) };
   })();
   // junta tudo: o que foi escolhido no toque vale mais que o texto, que vale mais que o histórico
   function ver() {
-    const L = listas(), m = st.man, b = st.base || {}, tx = interpretar(st.desc, { hoje, origens: L.origens, comValor: st.lerValor });
-    const pv = st.tipo === "transferencia" ? null : st.base || prever(tx.descricao, L.hist, L.cats), ok = v => v && L.origens.some(o => o.v === v) ? v : "";
+    const L = listas(), m = st.man, abast = st.tipo === "abastecer", tx = interpretar(abast ? "" : st.desc, { hoje, origens: L.origens, comValor: st.lerValor });
+    let b = st.base || {}, veic = m.veiculoId ?? b.veiculoId ?? "", ab = null;
+    if (abast) { // parte do último abastecimento do mesmo veículo
+      const tem = v => D.veiculos.some(x => x.id === v) ? v : ""; veic = tem(m.veiculoId) || tem(ultimoAbast(D.lancamentos.filter(l => tem(l.veiculoId)), "", hoje)?.veiculoId) || D.veiculos[0]?.id || "";
+      const u = ultimoAbast(D.lancamentos, veic, hoje) || ultimoAbast(D.lancamentos, "", hoje), meu = u?.veiculoId === veic, cat = L.cats.find(c => c.id === u?.categoriaId);
+      ab = cat ? { categoriaId: cat.id, subgrupo: u.subgrupo || "" } : prever("combustível", L.hist, L.cats) || { categoriaId: L.cats.find(c => /transporte|carro|veiculo|moto/.test(plano(c.nome)))?.id || "", subgrupo: "" };
+      b = meu ? { nome: semParcela(u.descricao), origem: origemDe(u), pessoaId: D.pessoas.some(p => p.id === u.pessoaId) ? u.pessoaId : "" } : {};
+    }
+    const pv = st.tipo === "transferencia" ? null : ab || st.base || prever(tx.descricao, L.hist, L.cats), ok = v => v && L.origens.some(o => o.v === v) ? v : "";
     const categoriaId = m.categoriaId ?? pv?.categoriaId ?? "", data = m.data || tx.data || st.pad.data || hoje;
     const origem = ok(m.origem) || ok(tx.origem) || ok(st.pad.origem) || ok(b.origem) || (pv?.exato && ok(pv.origem)) || ok(lembrada(st.tipo)) || L.origens[0].v;
     const destino = st.tipo === "transferencia" ? [m.destino, b.destino, ...L.destinos.map(c => c.id)].find(x => x && "c:" + x !== origem) || "" : "";
     const parcelas = m.parcelas ?? tx.parcelas ?? 2;
-    return { tipo: st.tipo, tx, valor: st.cent != null ? st.cent / 100 : tx.valor || b.valor || 0, descricao: st.base?.nome || (pv?.exato ? pv.nome : tx.descricao.charAt(0).toUpperCase() + tx.descricao.slice(1)), categoriaId, data, origem, destino,
-      subgrupo: m.subgrupo ?? (pv && pv.categoriaId === categoriaId ? pv.subgrupo : "") ?? "", pessoaId: st.tipo === "despesa" ? m.pessoaId ?? b.pessoaId ?? "" : "", veiculoId: st.tipo === "despesa" ? m.veiculoId ?? b.veiculoId ?? "" : "",
-      efetivada: m.efetivada ?? data <= hoje, repetir: st.tipo === "transferencia" ? "variavel" : m.repetir || (tx.parcelas ? "parcelada" : "variavel"), parcelas, parcelaAtual: m.parcelaAtual ?? 1, valorTipo: m.valorTipo || tx.valorTipo || "total", km: st.km, litros: st.litros, cheio: st.cheio, nota: st.nota };
+    return { tipo: real(), tx, ultComb: b.nome || "", valor: st.cent != null ? st.cent / 100 : tx.valor || b.valor || 0, descricao: abast ? m.comb || b.nome || "Gasolina" : st.base?.nome || (pv?.exato ? pv.nome : tx.descricao.charAt(0).toUpperCase() + tx.descricao.slice(1)), categoriaId, data, origem, destino,
+      subgrupo: m.subgrupo ?? (pv && pv.categoriaId === categoriaId ? pv.subgrupo : "") ?? "", pessoaId: real() === "despesa" ? m.pessoaId ?? b.pessoaId ?? "" : "", veiculoId: real() === "despesa" ? veic : "",
+      efetivada: m.efetivada ?? data <= hoje, repetir: st.tipo === "transferencia" ? "variavel" : m.repetir || (tx.parcelas ? "parcelada" : "variavel"), parcelas, parcelaAtual: m.parcelaAtual ?? 1, valorTipo: m.valorTipo || tx.valorTipo || "total", km: digitos(st.km), litros: st.litros, cheio: st.cheio, nota: st.nota };
   }
   const chip = (k, v, on, html, cls = "") => `<button type="button" class="lq-c ${on ? "on" : ""} ${cls}" data-k="${k}" data-v="${esc(v)}" aria-pressed="${on}">${html}</button>`;
   const ponto = cor => `<i style="background:${esc(cor || "#90a4ae")}"></i>`;
@@ -135,7 +151,7 @@ export function abrirLancar(ctx, pre = {}, st0 = null) {
     if (on && (on.offsetLeft < l.scrollLeft + l.offsetLeft || on.offsetLeft + on.offsetWidth > l.scrollLeft + l.offsetLeft + l.clientWidth)) l.scrollLeft = on.offsetLeft - l.offsetLeft - 16; }
 
   function pintar() {
-    const e = ver(), L = listas(), transf = st.tipo === "transferencia", f = $("form"); f.dataset.tipo = st.tipo; f.classList.toggle("lq-aberto", st.mais);
+    const e = ver(), L = listas(), transf = st.tipo === "transferencia", abast = st.tipo === "abastecer", desp = real() === "despesa", f = $("form"); f.dataset.tipo = st.tipo; f.classList.toggle("lq-aberto", st.mais);
     f.querySelectorAll("[data-tipo-v]").forEach(b => { b.classList.toggle("on", b.dataset.tipoV === st.tipo); b.setAttribute("aria-pressed", b.dataset.tipoV === st.tipo); });
     const iv = $("#lqv"); if (toque || document.activeElement !== iv) iv.value = e.valor ? ctx.moneyIn(e.valor) : "";
     iv.style.width = [...(iv.value || "0,00")].reduce((n, c) => n + (c === "," || c === "." ? 0.5 : 1.02), 0.1) + "ch";
@@ -143,32 +159,44 @@ export function abrirLancar(ctx, pre = {}, st0 = null) {
     const nx = Math.max(2, Math.floor(+e.parcelas) || 2), res = e.repetir === "parcelada" && e.valor ? `${nx}x de ${brl(e.valorTipo === "parcela" ? e.valor : e.valor / nx)}` : e.repetir === "fixa" ? "todo mês, por 12 meses" : "";
     $("#lq-res").textContent = res;
     // sugestões
-    const q = chave(e.tx.descricao), sg = (st.base ? L.hist.filter(x => x === st.base) : q ? L.hist.filter(x => x.chave !== q && (x.chave.startsWith(q) || x.chave.includes(" " + q))) : L.hist).slice(0, toque ? 10 : 8);
+    const q = chave(e.tx.descricao), sg = abast ? [] : (st.base ? L.hist.filter(x => x === st.base) : q ? L.hist.filter(x => x.chave !== q && (x.chave.startsWith(q) || x.chave.includes(" " + q))) : L.hist).slice(0, toque ? 10 : 8);
     por("sug", sg.length ? `<div class="lq-l">${sg.map(x => { const c = L.cats.find(y => y.id === x.categoriaId), ex = [D.pessoas.find(p => p.id === x.pessoaId)?.nome, D.veiculos.find(p => p.id === x.veiculoId)?.nome].filter(Boolean).join(" · ");
       return chip("sug", L.hist.indexOf(x), st.base === x, `${c ? c.icone : transf ? "⇄" : "↻"} ${esc(x.nome)}${ex ? ` <small>${esc(ex)}</small>` : ""}${x.valor ? ` <small>${brl(x.valor)}</small>` : ""}`, "lq-s"); }).join("")}</div>` : "");
-    // categoria e subgrupo
-    if (transf) { por("cat", ""); por("sub", ""); } else {
+    // abastecimento: veículo, litros e km
+    const veiculos = abast ? [...D.veiculos].sort((x, y) => (ultimoAbast(D.lancamentos, y.id, hoje)?.data || "").localeCompare(ultimoAbast(D.lancamentos, x.id, hoje)?.data || "")) : [];
+    por("avei", abast ? grupo("avei", "Qual veículo", veiculos.map(x => chip("veiculoId", x.id, x.id === e.veiculoId, `${ctx.icoVeic(x)} ${esc(x.nome)}`)).join("")) : "");
+    const nAb = [["litros", "Litros", "0,00", "decimal", st.litros], ["km", "Km do painel", "0", "numeric", e.km ? Number(e.km).toLocaleString("pt-BR") : ""]];
+    por("anum", !abast ? "" : `<div class="lq-dois">${nAb.map(([k, n, ph, im, v]) => toque ? `<button type="button" class="lq-num ${st.campo === k ? "on" : ""} ${v ? "" : "vz"}" data-k="campo" data-v="${k}"><small>${n}</small>${v || ph}</button>` : `<label>${n}<input data-c="${k}" inputmode="${im}" placeholder="${ph}" autocomplete="off"></label>`).join("")}</div>`);
+    if (abast && !toque) box.querySelectorAll("#lqs-anum input").forEach(i => { if (i !== document.activeElement) i.value = st[i.dataset.c]; });
+    if (abast) { const lt = ctx.parseMoney(st.litros), uk = ultimoKm(D.lancamentos, e.veiculoId), km = +e.km, n = v => v.toLocaleString("pt-BR"), rod = uk && km ? km - uk.km : 0, kmL = km && lt ? ctx.consumo(e) : 0;
+      por("adic", `<p class="lq-dica ${uk && km && rod < 0 ? "neg" : ""}">${[lt && e.valor ? `${brl(e.valor / lt)} por litro` : "", !uk ? "" : !km ? `Último km: ${n(uk.km)}` : rod < 0 ? `Confira: o último km lançado foi ${n(uk.km)}` : `rodou ${n(rod)} km`, kmL ? `<b>${kmL.toFixed(1).replace(".", ",")} km/L</b>` : ""].filter(Boolean).join(" · ") || "Com litros e km, o app calcula o consumo."}</p>`);
+      por("atan", grupo("atan", "Tanque", chip("cheio", "1", e.cheio, "Enchi o tanque") + chip("cheio", "0", !e.cheio, "Só uma parte")));
+      por("acom", grupo("acom", "Combustível", [...new Set([e.ultComb, "Gasolina", "Etanol", "Diesel", "GNV"].filter(Boolean))].map(x => chip("comb", x, x === e.descricao, esc(x))).join("")));
+    } else ["adic", "atan", "acom"].forEach(i => por(i, ""));
+    f.querySelector(".lq-val").classList.toggle("on", abast && toque && st.campo === "valor");
+    // categoria e subgrupo (no abastecimento vem pronta; aparece em "mais opções" ou se não deu para descobrir)
+    if (transf || (abast && e.categoriaId && !st.mais)) { por("cat", ""); por("sub", ""); } else {
       const lim = toque ? 8 : 10, sel = L.cats.find(c => c.id === e.categoriaId); let cs = st.todas ? L.cats : L.cats.slice(0, lim); if (sel && !cs.includes(sel)) cs = [sel, ...cs];
       por("cat", grupo("cat", "Categoria", cs.map(c => chip("categoriaId", c.id, c.id === e.categoriaId, `${esc(c.icone)} ${esc(c.nome)}`)).join("") + (L.cats.length > lim ? chip("todas", "", false, st.todas ? "Menos" : "Todas…", "lq-t") : ""), st.todas ? "lq-quebra" : ""));
       const usados = usoRecente(D.lancamentos.filter(l => l.categoriaId === e.categoriaId), l => l.subgrupo, hoje), subs = sel ? [...sel.subs].sort((a, b) => usados(b) - usados(a)) : [], extra = e.subgrupo && !subs.includes(e.subgrupo) ? [e.subgrupo] : [];
       por("sub", subs.length || extra.length ? `<div class="lq-l lq-sub">${[...extra, ...subs].map(x => chip("subgrupo", x, x === e.subgrupo, esc(x))).join("")}</div>` : "");
     }
-    por("orig", grupo("orig", { despesa: "Pagar com", receita: "Recebido em", transferencia: "Sai de" }[st.tipo], L.origens.map(o => chip("origem", o.v, o.v === e.origem, `${o.cartao ? "💳" : ponto(o.cor)} ${esc(o.nome)}`)).join("")));
+    por("orig", grupo("orig", { despesa: "Pagar com", receita: "Recebido em", transferencia: "Sai de" }[e.tipo], L.origens.map(o => chip("origem", o.v, o.v === e.origem, `${o.cartao ? "💳" : ponto(o.cor)} ${esc(o.nome)}`)).join("")));
     por("dest", transf ? grupo("dest", "Vai para", L.destinos.filter(c => "c:" + c.id !== e.origem).map(c => chip("destino", c.id, c.id === e.destino, `${ponto(c.cor)} ${esc(c.nome)}`)).join("") || '<span class="mut">Cadastre outra conta para transferir.</span>') : "");
     const on = maisDias(hoje, -1), outra = e.data !== hoje && e.data !== on, cartao = e.origem.startsWith("k:");
     por("data", grupo("data", "Quando", chip("data", hoje, e.data === hoje, "Hoje") + chip("data", on, e.data === on, "Ontem") + `<label class="lq-c lq-d ${outra ? "on" : ""}">📅 ${outra ? e.data.slice(8) + "/" + e.data.slice(5, 7) + (e.data.slice(0, 4) !== hoje.slice(0, 4) ? "/" + e.data.slice(2, 4) : "") : "Outro dia"}<input type="date" id="lqd" value="${e.data}" aria-label="Escolher a data"></label>`
-      + (cartao ? "" : chip("efetivada", e.efetivada ? "0" : "1", e.efetivada, { despesa: e.efetivada ? "✓ Já paga" : "A pagar", receita: e.efetivada ? "✓ Já recebida" : "A receber", transferencia: e.efetivada ? "✓ Já feita" : "Agendada" }[st.tipo], "lq-p"))));
-    por("pes", st.tipo === "despesa" && L.pessoas.length ? grupo("pes", "Gasto de quem", chip("pessoaId", "", !e.pessoaId, "Eu") + L.pessoas.map(p => chip("pessoaId", p.id, p.id === e.pessoaId, `${p.grupo === "empresas" ? "🏢" : ponto(p.cor)} ${esc(p.nome)}`)).join("")) : "");
+      + (cartao ? "" : chip("efetivada", e.efetivada ? "0" : "1", e.efetivada, { despesa: e.efetivada ? "✓ Já paga" : "A pagar", receita: e.efetivada ? "✓ Já recebida" : "A receber", transferencia: e.efetivada ? "✓ Já feita" : "Agendada" }[e.tipo], "lq-p"))));
+    por("pes", desp && L.pessoas.length ? grupo("pes", "Gasto de quem", chip("pessoaId", "", !e.pessoaId, "Eu") + L.pessoas.map(p => chip("pessoaId", p.id, p.id === e.pessoaId, `${p.grupo === "empresas" ? "🏢" : ponto(p.cor)} ${esc(p.nome)}`)).join("")) : "");
     // veículo aparece sozinho quando o gasto parece ser de carro
     const temV = st.tipo === "despesa" && D.veiculos.length > 0, vis = temV && (st.mais || e.veiculoId || CARRO.test(plano([e.descricao, e.subgrupo, L.cats.find(c => c.id === e.categoriaId)?.nome].join(" "))));
     por("vei", vis ? grupo("vei", "Veículo", D.veiculos.map(x => chip("veiculoId", x.id, x.id === e.veiculoId, `${ctx.icoVeic(x)} ${esc(x.nome)}`)).join("")) + (e.veiculoId ? `<div class="lq-dois"><label>Km atual<input data-c="km" inputmode="numeric" placeholder="opcional" value="${esc(st.km)}" autocomplete="off"></label><label>Litros<input data-c="litros" inputmode="decimal" placeholder="opcional" value="${esc(st.litros)}" autocomplete="off"></label></div><label class="lq-ck"><input type="checkbox" data-c="cheio" ${st.cheio ? "checked" : ""}> Completei o tanque</label>` : "") : "");
     const qtd = [st.nota && "nota anexada", e.repetir !== "variavel" && (e.repetir === "parcelada" ? "parcelado" : "todo mês")].filter(Boolean).join(" · ");
-    por("bmais", transf ? "" : `<button type="button" class="lq-mais" data-k="mais" aria-expanded="${st.mais}">${st.mais ? "Menos opções ▴" : `${st.tipo === "despesa" ? "Parcelar, repetir, nota fiscal" : "Parcelar ou repetir"} ▾`}${qtd ? `<b>${qtd}</b>` : ""}</button>`);
+    por("bmais", transf ? "" : `<button type="button" class="lq-mais" data-k="mais" aria-expanded="${st.mais}">${st.mais ? "Menos opções ▴" : `${abast ? "Categoria, parcelar, nota fiscal" : desp ? "Parcelar, repetir, nota fiscal" : "Parcelar ou repetir"} ▾`}${qtd ? `<b>${qtd}</b>` : ""}</button>`);
     por("mais", !st.mais || transf ? "" : grupo("rep", "Repetição", [["variavel", "Não repete"], ["parcelada", "Parcelado"], ["fixa", "Todo mês"]].map(([k, n]) => chip("repetir", k, e.repetir === k, n)).join(""))
       + (e.repetir === "parcelada" ? grupo("npar", "Em quantas vezes", [2, 3, 4, 5, 6, 8, 10, 12].map(n => chip("parcelas", n, +e.parcelas === n, n + "x")).join("")) + `<div class="lq-dois"><label>Outro número de vezes<input data-c="parcelas" data-m inputmode="numeric" value="${esc(e.parcelas)}" autocomplete="off"></label><label>Esta é a parcela nº<input data-c="parcelaAtual" data-m inputmode="numeric" value="${esc(e.parcelaAtual)}" autocomplete="off"></label></div>`
         + grupo("vt", "O valor informado é", chip("valorTipo", "total", e.valorTipo === "total", "o total da compra") + chip("valorTipo", "parcela", e.valorTipo === "parcela", "de cada parcela")) : "")
       + `<div class="lq-dois"><label>Outro subgrupo<input data-c="subgrupo" data-m value="${esc(e.subgrupo)}" placeholder="opcional" autocomplete="off"></label></div>`
-      + (st.tipo === "despesa" ? `<div class="lq-nota">${st.nota ? `<img src="${st.nota}" data-k="verNota" alt="Nota fiscal"><button type="button" class="btn ghost" data-k="tiraNota">Remover nota</button>` : ""}<label class="btn ghost">📷 ${st.nota ? "Trocar foto" : "Foto da nota fiscal"}<input type="file" accept="image/*" capture="environment" id="lqf"></label></div>` : ""));
+      + (desp ? `<div class="lq-nota">${st.nota ? `<img src="${st.nota}" data-k="verNota" alt="Nota fiscal"><button type="button" class="btn ghost" data-k="tiraNota">Remover nota</button>` : ""}<label class="btn ghost">📷 ${st.nota ? "Trocar foto" : "Foto da nota fiscal"}<input type="file" accept="image/*" capture="environment" id="lqf"></label></div>` : ""));
   }
   const erro = m => { $("#lq-err").textContent = m; };
   const focoValor = () => { const i = $("#lqv"); if (toque) { document.activeElement?.blur?.(); } else i.focus(); };
@@ -178,24 +206,26 @@ export function abrirLancar(ctx, pre = {}, st0 = null) {
 
   function salvar(outro) {
     const e = ver(), L = listas();
-    if (e.valor <= 0) { erro("Digite o valor."); focoValor(); return; }
+    if (e.valor <= 0) { erro("Digite o valor."); st.campo = "valor"; pintar(); focoValor(); return; }
     if (e.tipo !== "transferencia" && !e.categoriaId && L.cats.length) { erro("Escolha a categoria."); $("#lq-cat")?.scrollIntoView({ block: "nearest" }); return; }
     if (e.tipo === "transferencia" && !e.destino) { erro("Escolha a conta de destino."); return; }
     const antes = st, r = ctx.salvar({ ...e, valor: ctx.moneyIn(e.valor) }, () => { if (!box.innerHTML.trim()) abrirLancar(ctx, pre, antes); });
     if (r !== true) { erro(r); return; }
-    lembrar(e.tipo, e.origem);
+    lembrar(st.tipo, e.origem);
     if (!outro) return fechar();
     // mantém o que costuma se repetir (tipo, dia e, por ser a última usada, a conta) e limpa o resto
     for (const k in cacheT) delete cacheT[k];
-    st = novoSt(e.tipo, quem, { data: e.data, origem: pre.origem });
+    st = novoSt(st.tipo, quem, { data: e.data, origem: pre.origem });
     $("#lqt").value = ""; $("#lqv").value = ""; erro(""); $(".lq-corpo").scrollTop = 0; focoValor(); pintar();
   }
 
+  const semAviso = () => document.querySelectorAll(".toast:has(button)").forEach(x => x.remove());
+  semAviso();
   box.innerHTML = `<div class="ov lqo"><form class="modal lq ${toque ? "lq-toque" : ""}" role="dialog" aria-label="Novo lançamento" novalidate>
-    <div class="lq-top"><div class="lq-seg">${TIPOS.map(([k, n]) => `<button type="button" data-tipo-v="${k}">${n}</button>`).join("")}</div><button type="button" class="lq-x" data-k="fechar" aria-label="Fechar">✕</button></div>
+    <div class="lq-top"><div class="lq-seg">${TIPOS.filter(([k]) => k !== "abastecer" || D.veiculos.length).map(([k, n, c]) => `<button type="button" data-tipo-v="${k}" aria-label="${n.replace("⛽ ", "")}">${c ? `<span class="lq-lg">${n}</span><span class="lq-cu">${c}</span>` : n.replace("⛽ ", '<span class="lq-lg">⛽ </span>')}</button>`).join("")}</div><button type="button" class="lq-x" data-k="fechar" aria-label="Fechar">✕</button></div>
     <div class="lq-val"><label><span>R$</span><input id="lqv" aria-label="Valor" placeholder="0,00" autocomplete="off" ${toque ? 'readonly inputmode="none"' : 'inputmode="decimal"'}></label><small id="lq-res"></small></div>
     <div class="lq-corpo"><input id="lqt" class="lq-desc" aria-label="Descrição" placeholder="${toque ? "O que foi? Ex.: almoço 38 ontem" : "O que foi? Ex.: almoço 38 ontem, tênis 300 em 3x"}" autocomplete="off" enterkeyhint="done" value="${esc(st.desc)}">
-      ${["sug", "cat", "sub", "orig", "dest", "data", "pes", "vei", "bmais", "mais"].map(i => `<div class="lq-sec" id="lqs-${i}"></div>`).join("")}</div>
+      ${["avei", "anum", "adic", "atan", "acom", "sug", "cat", "sub", "orig", "dest", "data", "pes", "vei", "bmais", "mais"].map(i => `<div class="lq-sec" id="lqs-${i}"></div>`).join("")}</div>
     <div class="lq-err" id="lq-err" role="alert"></div>
     ${toque ? `<div class="lq-tec">${["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"].map(t => `<button type="button" data-t="${t}" ${t === "⌫" ? 'aria-label="Apagar"' : ""}>${t}</button>`).join("")}</div>` : ""}
     <div class="lq-pe"><button type="button" class="btn ghost" data-k="outro" ${toque ? "" : 'title="Ctrl + Enter"'}>Salvar e lançar outro</button><button class="btn">Salvar</button></div></form></div>`;
@@ -206,7 +236,7 @@ export function abrirLancar(ctx, pre = {}, st0 = null) {
     const t = e.target; erro("");
     if (t.id === "lqv") { const v = ctx.parseMoney(t.value); if (!ver().tx.valor) st.lerValor = !v; st.cent = v ? Math.round(v * 100) : null; return pintar(); }
     if (t.id === "lqt") { st.desc = t.value; if (st.base && !chave(st.desc).startsWith(st.base.chave)) st.base = null; return pintar(); }
-    if (t.dataset.c) { const v = t.type === "checkbox" ? t.checked : t.value; if (t.hasAttribute("data-m")) st.man[t.dataset.c] = v; else st[t.dataset.c] = v; }
+    if (t.dataset.c) { const v = t.type === "checkbox" ? t.checked : t.value; if (t.hasAttribute("data-m")) st.man[t.dataset.c] = v; else st[t.dataset.c] = v; if (st.tipo === "abastecer" && !t.hasAttribute("data-m")) pintar(); }
   };
   form.onchange = async e => {
     const t = e.target;
@@ -216,11 +246,14 @@ export function abrirLancar(ctx, pre = {}, st0 = null) {
   };
   form.onclick = e => {
     const tc = e.target.closest("[data-t]");
-    if (tc) { const k = tc.dataset.t, ev = ver(); erro(""); if (st.cent == null && !ev.tx.valor) st.lerValor = false;
+    if (tc) { const k = tc.dataset.t, ev = ver(); erro(""); semAviso();
+      if (st.tipo === "abastecer" && st.campo === "km") { const n = k === "⌫" ? ev.km.slice(0, -1) : (ev.km + k).replace(/^0+/, ""); if (n.length <= 7) st.km = n; return pintar(); }
+      if (st.tipo === "abastecer" && st.campo === "litros") { const c = Math.round(ctx.parseMoney(st.litros) * 100), n = k === "⌫" ? Math.floor(c / 10) : c * 10 ** k.length + +k; if (n <= 99999) st.litros = n ? ctx.moneyIn(n / 100) : ""; return pintar(); }
+      if (st.cent == null && !ev.tx.valor) st.lerValor = false;
       const at = k === "⌫" ? Math.round(ev.valor * 100) : st.cent || 0, n = k === "⌫" ? Math.floor(at / 10) : at * 10 ** k.length + +k; if (n <= 9999999999) st.cent = n || (k === "⌫" ? 0 : null); return pintar(); }
-    const tp = e.target.closest("[data-tipo-v]"); if (tp) { if (tp.dataset.tipoV === st.tipo) return; st.tipo = tp.dataset.tipoV; st.base = null; st.todas = false; delete st.man.categoriaId; delete st.man.subgrupo; delete st.man.destino; delete st.man.efetivada; erro(""); return pintar(); }
+    const tp = e.target.closest("[data-tipo-v]"); if (tp) { if (tp.dataset.tipoV === st.tipo) return; st.tipo = tp.dataset.tipoV; st.base = null; st.todas = false; st.campo = "valor"; delete st.man.categoriaId; delete st.man.subgrupo; delete st.man.destino; delete st.man.efetivada; erro(""); return pintar(); }
     if (e.target.id === "lqd") { try { e.target.showPicker(); } catch (er) {} return; }
-    if (e.target.id === "lqv" && toque) return document.activeElement?.blur?.();
+    if (toque && e.target.closest(".lq-val")) { document.activeElement?.blur?.(); st.campo = "valor"; return pintar(); }
     const b = e.target.closest("[data-k]"); if (!b) return; const { k, v } = b.dataset; erro("");
     if (k === "fechar") return fechar();
     if (k === "outro") return salvar(true);
@@ -231,13 +264,15 @@ export function abrirLancar(ctx, pre = {}, st0 = null) {
     if (k === "sug") { const x = listas().hist[+v]; if (st.base === x) { st.base = null; st.desc = ""; } else { st.base = x; st.desc = x.nome; delete st.man.categoriaId; delete st.man.subgrupo; } $("#lqt").value = st.desc; return pintar(); }
     if (k === "categoriaId") { st.man.categoriaId = v; delete st.man.subgrupo; st.todas = false; }
     else if (k === "subgrupo") st.man.subgrupo = ver().subgrupo === v ? "" : v;
-    else if (k === "veiculoId") st.man.veiculoId = ver().veiculoId === v ? "" : v;
+    else if (k === "veiculoId") { if (st.tipo === "abastecer") { st.man.veiculoId = v; for (const x of ["comb", "categoriaId", "subgrupo", "pessoaId"]) if (x !== "pessoaId" || !pre.pessoaId) delete st.man[x]; } else st.man.veiculoId = ver().veiculoId === v ? "" : v; }
+    else if (k === "cheio") st.cheio = v === "1";
+    else if (k === "campo") st.campo = v;
     else if (k === "efetivada") st.man.efetivada = v === "1";
     else st.man[k] = v;
     pintar();
   };
   // tocar fora só fecha se nada foi preenchido, para não perder o que já foi digitado
-  $(".lqo").onclick = e => { if (e.target.classList.contains("lqo") && !st.desc && st.cent == null && !st.nota) fechar(); };
+  $(".lqo").onclick = e => { if (e.target.classList.contains("lqo") && !st.desc && st.cent == null && !st.nota && !st.km && !st.litros) fechar(); };
   if (toque) { window.visualViewport?.addEventListener("resize", ajustar); window.visualViewport?.addEventListener("scroll", ajustar); ajustar(); }
   pintar(); if (!toque) $("#lqv").focus();
 }

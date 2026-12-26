@@ -1912,8 +1912,11 @@ function toastDesfazer(msg, desfazer) {
 }
 // Lançamento novo: tela rápida (lancar.js). A tela fecha na hora; sem internet, o Firestore guarda e envia depois.
 function lancarNovo(pre) {
+  if (!S.data.contas.length) return toast("Cadastre uma conta primeiro.");
   abrirLancar({
     D: S.data, box: $("#modal"), esc, brl, moneyIn, parseMoney, hoje, toast, contasOrd, fotoNota, verNota: verNotaImg, icoVeic: x => VEIC_ICO[x.tipo] || "🚗",
+    // km/L que este abastecimento vai marcar (0 se não der para calcular: faltam dois tanques cheios)
+    consumo: v => { if (!v.cheio) return 0; const n = { data: v.data, km: Number(v.km), litros: parseMoney(v.litros), cheio: true }, u = consumoVeic([...S.data.lancamentos.filter(l => l.tipo === "despesa" && l.veiculoId === v.veiculoId), n]).ultimo; return u?.ehUltimo && u.data === n.data ? u.kmL : 0; },
     subs: id => subsMais(id, [...new Set(S.data.lancamentos.filter(l => l.subgrupo && l.categoriaId === id).map(l => l.subgrupo))]),
     salvar: (v, reabrir) => {
       const b = montarLanc(v); if (typeof b === "string") return b;
@@ -1925,7 +1928,6 @@ function lancarNovo(pre) {
   }, pre);
 }
 function formLanc(orig, cartaoId, pessoaId, dataPre, veiculoId) {
-  if (!S.data.contas.length) return toast("Cadastre uma conta primeiro.");
   if (!orig) return lancarNovo({ origem: cartaoId ? "k:" + cartaoId : "", pessoaId, veiculoId, data: dataPre || (ymOf(hoje()) === S.mes ? "" : `${S.mes}-01`) });
   const o = orig;
   const irmas = o.tipo === "despesa" && o.parcelas > 1 && o.parcela ? S.data.lancamentos.filter(l => l.id !== o.id && l.parcelas === o.parcelas && l.parcela && ((o.grupoId && l.grupoId === o.grupoId) || chaveSerie(l) === chaveSerie(o))) : [];
@@ -2008,7 +2010,7 @@ function abrirVeiculo(id, tab = "todas") {
   else st = `<div class="tri" style="font-size:14px;margin-bottom:8px">${box("No mês", brl(total(ls.filter(l => mesComp(l) === S.mes))))}${box("No ano", brl(total(ls.filter(l => mesComp(l).slice(0, 4) === ano))))}${box("Total", brl(total(ls)))}</div>`;
   $("#modal").innerHTML = `<div class="ov" data-act="fechar"><div class="modal" style="max-width:560px"><h2>${VEIC_ICO[x.tipo] || "🚗"} ${esc(x.nome)}</h2>
     <div class="vtabs">${abas.map(([k, n]) => `<button class="${k === tab ? "on" : ""}" data-act="vTab" data-id="${x.id}" data-tab="${k}">${n}${cont(k).length ? ` <small>${cont(k).length}</small>` : ""}</button>`).join("")}</div>
-    ${st}<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="novo" data-veiculo="${x.id}">+ Despesa</button></div>
+    ${st}<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="novo" data-veiculo="${x.id}">+ Despesa</button><button class="btn" data-act="abastecer" data-veiculo="${x.id}">⛽ Abastecer</button></div>
     ${ls.map(l => `<div class="row" data-act="editL" data-id="${l.id}">${av(cat(l.categoriaId).icone, cat(l.categoriaId).cor)}<div class="tx"><div>${esc(l.descricao)}</div><small>${dataBR(l.data)} · ${esc(l.subgrupo || cat(l.categoriaId).nome)}${kmDe(l) ? " · " + kmDe(l) : ""}${Number(l.litros) > 0 ? " · " + String(l.litros).replace(".", ",") + " L" : ""}</small></div>${l.nota ? `<button class="link" data-act="verNota" data-id="${l.id}" title="Ver nota fiscal">📎</button>` : ""}<b class="neg">${brl(l.valor)}</b></div>`).join("") || '<div class="empty">Nenhuma despesa nesta aba.</div>'}
     <div class="acts"><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`;
 }
@@ -2017,7 +2019,7 @@ function abrirPlano(x, todas, abas) {
   $("#modal").innerHTML = `<div class="ov" data-act="fechar"><div class="modal" style="max-width:640px"><h2>${VEIC_ICO[x.tipo] || "🚗"} ${esc(x.nome)}</h2>
     <div class="vtabs">${abas.map(([k, n]) => `<button class="${k === "plano" ? "on" : ""}" data-act="vTab" data-id="${x.id}" data-tab="${k}">${n}${k !== "plano" && (k === "todas" ? todas : todas.filter(l => tipoVeic(l) === k)).length ? ` <small>${(k === "todas" ? todas : todas.filter(l => tipoVeic(l) === k)).length}</small>` : ""}</button>`).join("")}</div>
     <div id="mtRaiz"><div class="empty">Carregando o plano…</div></div>
-    <div class="acts"><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`;
+    <div class="acts"><button class="btn" data-act="abastecer" data-veiculo="${x.id}">⛽ Abastecer</button><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`;
   import("./manutencao.js").then(M => {
     const raiz = $("#mtRaiz"); if (!raiz) return;
     const docM = () => { const d = { ...(S.data.config.find(c => c.id === "manutencao") || {}) }; delete d.id; return d; };
@@ -2382,6 +2384,7 @@ const A = {
     ${ls.length ? `<div class="tri" style="font-size:14px;margin-bottom:6px"><div><small>Entradas</small><b class="pos">${brl(total(rec))}</b></div><div><small>Despesas</small><b class="neg">${brl(total(des))}</b></div><div><small>Resultado do dia</small><b class="${cls(total(rec) - total(des))}">${brl(total(rec) - total(des))}</b></div></div>` : ""}
     ${porGrupoHtml("Entradas", rec, "pos")}${porGrupoHtml("Despesas", des, "neg")}${tr.length ? `<div class="sec">Transferências</div>${tr.map(linha).join("")}` : ""}${ls.length ? "" : '<div class="empty">Nenhum lançamento neste dia.</div>'}
     <div class="acts"><button class="btn" data-act="novoDia" data-d="${d.d}">+ Lançamento neste dia</button><span class="sp"></span><button class="btn ghost" data-act="fechar" data-force="1">Fechar</button></div></div></div>`; },
+  abastecer: d => lancarNovo({ tipo: "abastecer", veiculoId: d.veiculo }),
   novoDia: d => formLanc(null, undefined, undefined, d.d),
   editEnergia: d => formEnergia(d.id), lerFatura: () => { const i = $("#enFatura"); if (!i) return; i.value = ""; i.onchange = () => i.files[0] && lerFatura(i.files[0]); i.click(); }, abrirAnexoEn: d => abrirAnexo(by("energia", d.id)?.anexo),
   energiaIni: () => openForm({ title: "Créditos iniciais na Equatorial", values: { v: moneyIn(Number(by("config", "energia")?.creditoInicial) || 0) }, fields: [{ k: "v", label: "Saldo de créditos antes do primeiro mês lançado (kWh)", type: "money" }],
