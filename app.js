@@ -1,5 +1,5 @@
 import { iniciarFlutuantes, sincronizarNotas } from "./flutuante.js";
-import { abrirLancar } from "./lancar.js";
+import { abrirLancar, ordemVeiculos, carimboPlano } from "./lancar.js";
 // Meu Financeiro — app de finanças pessoais (Firebase Auth + Firestore)
 const firebaseConfig = {
   apiKey: "AIzaSyBmFTUgIvcMGA9A4B5Py6Rw3SIO7F9E2w0",
@@ -889,7 +889,7 @@ function consumoVeic(ab) {
 }
 const fmtKmL = v => v.toFixed(1).replace(".", ",") + " km/L";
 V.veiculos = () => {
-  const vs = [...S.data.veiculos].sort((a, b) => a.nome.localeCompare(b.nome)), mesNome = MESES[Number(S.mes.slice(5)) - 1].toLowerCase(), ano = S.mes.slice(0, 4);
+  const vs = ordemVeiculos(S.data.veiculos, S.data.lancamentos, by("config", "manutencao"), hoje()), mesNome = MESES[Number(S.mes.slice(5)) - 1].toLowerCase(), ano = S.mes.slice(0, 4);
   const doV = id => S.data.lancamentos.filter(l => l.tipo === "despesa" && l.veiculoId === id), mesV = id => doV(id).filter(l => mesComp(l) === S.mes), anoV = id => doV(id).filter(l => mesComp(l).slice(0, 4) === ano);
   const semV = doMes("despesa").filter(l => !l.veiculoId && /carro|moto|combust|transporte|ve[ií]culo/i.test(cat(l.categoriaId).nome));
   const card = x => { const m = mesV(x.id), t = total(m), rk = porCategoria(m).slice(0, 3), dono = x.dono ? by("pessoas", x.dono)?.nome : "";
@@ -2026,7 +2026,7 @@ function abrirPlano(x, todas, abas) {
     const ctx = { veiculo: x, cfg: docM()[x.id] || {}, despesas: todas.map(l => ({ data: l.data, km: Number(l.km) || 0, valor: l.valor, texto: [l.descricao, l.subgrupo, cat(l.categoriaId).nome].filter(Boolean).join(" ") })) };
     const desenhar = c => { const r = $("#mtRaiz"); if (r) r.innerHTML = M.tela(c); };
     desenhar(ctx);
-    M.ligar(raiz, ctx, async cfg => { try { await store.set("config", "manutencao", { ...docM(), [x.id]: cfg }); return true; } catch (e) { toast("Não salvou: " + (e.code || e.message)); return false; } }, desenhar);
+    M.ligar(raiz, ctx, async cfg => { try { await store.set("config", "manutencao", { ...docM(), [x.id]: carimboPlano(docM()[x.id], cfg) }); return true; } catch (e) { toast("Não salvou: " + (e.code || e.message)); return false; } }, desenhar);
   }).catch(() => { const r = $("#mtRaiz"); if (r) r.innerHTML = '<div class="empty">Não deu para abrir o plano agora.</div>'; });
 }
 const VEIC_ICO = { carro: "🚗", moto: "🏍️", utilitario: "🚐", caminhao: "🚚", outro: "🚙" };
