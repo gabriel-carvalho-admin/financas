@@ -95,7 +95,7 @@ export const ultimoAbast = (lancs, veiculoId, hoje) => lancs.filter(l => l.tipo 
   .sort((a, b) => b.data.localeCompare(a.data) || (Number(b.km) || 0) - (Number(a.km) || 0))[0] || null;
 // Maior km já lançado de um veículo (o odômetro só sobe)
 export const ultimoKm = (lancs, veiculoId) => lancs.filter(l => l.veiculoId === veiculoId && Number(l.km) > 0).sort((a, b) => b.km - a.km)[0] || null;
-// Quando o veículo recebeu dados pela última vez: hora em que a despesa foi lançada (as antigas, sem essa hora, usam a data) ou registro no plano do manual
+// Quando o veículo recebeu dados pela última vez: hora em que a despesa foi lançada ou editada, como na ordem padrão de Lançamentos (as antigas, sem essa hora, usam a data) ou registro no plano do manual
 export function ultimoDado(lancs, veiculoId, plano, hoje) {
   const teto = d => !d ? "" : d > hoje ? hoje : d, ds = lancs.filter(l => l.tipo === "despesa" && l.veiculoId === veiculoId).map(l => l.alteradoEm || teto(l.data));
   return [...ds, plano?.registradoEm || "", teto(plano?.odometro?.data), ...Object.values(plano?.feitos || {}).map(f => teto(f?.data))].reduce((a, b) => b > a ? b : a, "");
