@@ -1,6 +1,6 @@
 // Lê um boleto (PDF ou foto): linha digitável → valor e vencimento; beneficiário pelo texto.
 // PDF e OCR rodam no aparelho (mesmas bibliotecas da leitura da fatura da Equatorial).
-import { lerArquivo } from "./fatura.js";
+import { lerArquivo, bytesPdf } from "./fatura.js";
 
 const VENDOR = new URL("/jarvis-concierge/vendor/", location.origin).href;
 const pad = n => String(n).padStart(2, "0");
@@ -59,7 +59,8 @@ export function lerTexto(linhas) {
   const txt = linhas.join("\n"), out = {};
   const mv = /vencimento[^\d\n]{0,40}(\d{2}[/.]\d{2}[/.]\d{4})/i.exec(txt) || /vencimento\s*\n[^\n]*?(\d{2}[/.]\d{2}[/.]\d{4})/i.exec(txt);
   if (mv) out.vencimento = dataTxt(mv[1]);
-  const mval = /(?:valor\s+(?:do\s+documento|cobrado|nominal|a\s+pagar|total)|\(=\)\s*valor[^\d\n]*)[^\d\n]{0,40}(\d{1,3}(?:\.\d{3})*,\d{2})/i.exec(txt);
+  const mdv = out.vencimento && new RegExp(out.vencimento.split('-').reverse().join('/').replace(/\//g, '[/.]') + '\\s+R\\$\\s*(\\d{1,3}(?:\\.\\d{3})*,\\d{2})').exec(txt);
+  const mval = mdv || /total\s+da\s+(?:sua\s+)?fatura[^\d]{0,200}(\d{1,3}(?:\.\d{3})*,\d{2})/i.exec(txt) || /(?:valor\s+(?:do\s+documento|cobrado|nominal|a\s+pagar|total(?!\s+financiado))|\(=\)\s*valor[^\d\n]*)[^\d\n]{0,40}(\d{1,3}(?:\.\d{3})*,\d{2})/i.exec(txt);
   if (mval) out.valor = num(mval[1]);
   for (let i = 0; i < linhas.length; i++) {
     const m = /(?:benefici[aá]rio|cedente|raz[aã]o social|nome do recebedor)\s*[:\-]?\s*(.*)$/i.exec(linhas[i]); if (!m) continue;
@@ -75,7 +76,7 @@ async function miniatura(arq, pdf, alvo = 900, blob = false) {
   const c = document.createElement("canvas");
   if (pdf) {
     const lib = await import(VENDOR + "pdfjs/pdf.min.mjs"); lib.GlobalWorkerOptions.workerSrc = VENDOR + "pdfjs/pdf.worker.min.mjs";
-    const doc = await lib.getDocument({ data: new Uint8Array(await arq.arrayBuffer()) }).promise, pg = await doc.getPage(1), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: alvo / v0.width });
+    const doc = await lib.getDocument({ data: await bytesPdf(arq) }).promise, pg = await doc.getPage(1), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: alvo / v0.width });
     c.width = Math.round(v.width); c.height = Math.round(v.height); await pg.render({ canvasContext: c.getContext("2d"), viewport: v }).promise;
   } else {
     const bmp = await createImageBitmap(arq), e = Math.min(1, alvo / bmp.width); c.width = Math.round(bmp.width * e); c.height = Math.round(bmp.height * e); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);

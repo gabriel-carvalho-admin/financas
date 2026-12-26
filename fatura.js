@@ -6,10 +6,16 @@ const VENDOR = new URL("/jarvis-concierge/vendor/", location.origin).href;
 const num = s => { s = String(s || "").trim(); if (/^\d+\.\d{2}$/.test(s)) return Number(s); return Number(s.replace(/\./g, "").replace(",", ".")); };
 const dataIso = s => { const m = /(\d{2})[/.](\d{2})[/.](\d{4})/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
 
+// Alguns envios deixam o PDF com bytes vazios (zeros) antes do "%PDF", e o leitor desiste do arquivo. Aqui eles são descartados.
+export async function bytesPdf(arq) {
+  const b = new Uint8Array(await arq.arrayBuffer()); let i = 0; const lim = Math.min(b.length - 4, 8 * 1024 * 1024);
+  while (i < lim && !(b[i] === 0x25 && b[i + 1] === 0x50 && b[i + 2] === 0x44 && b[i + 3] === 0x46)) i++;
+  return i > 0 && i < lim ? b.subarray(i) : b;
+}
 let pdfjs = null;
 async function textoDoPdf(arq) {
   if (!pdfjs) { pdfjs = await import(VENDOR + "pdfjs/pdf.min.mjs"); pdfjs.GlobalWorkerOptions.workerSrc = VENDOR + "pdfjs/pdf.worker.min.mjs"; }
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await arq.arrayBuffer()) }).promise, linhas = [];
+  const doc = await pdfjs.getDocument({ data: await bytesPdf(arq) }).promise, linhas = [];
   for (let p = 1; p <= Math.min(doc.numPages, 5); p++) {
     const pg = await doc.getPage(p), tc = await pg.getTextContent(), porY = [];
     for (const it of tc.items) {
