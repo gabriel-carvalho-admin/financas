@@ -1,7 +1,7 @@
 // Rodar: node --test testes/*.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { interpretar, historico, prever } from "../lancar.js";
+import { interpretar, historico, prever, ultimoAbast, ultimoKm } from "../lancar.js";
 
 const hoje = "2026-12-25", origens = [{ v: "k:n", nome: "Nubank" }, { v: "c:n", nome: "Nubank" }, { v: "c:a", nome: "Carteira" }, { v: "k:x", nome: "Cartão roxo" }];
 const le = (t, o = {}) => interpretar(t, { hoje, origens, ...o });
@@ -39,4 +39,11 @@ test("histórico e previsão", () => {
   assert.equal(prever("gasolina posto br", h).categoriaId, "tra");
   assert.equal(prever("farmácia", h, [{ id: "s", nome: "Saúde", subs: ["Farmácia"] }]).subgrupo, "Farmácia");
   assert.equal(prever("xyz", h), null);
+});
+test("último abastecimento e km", () => {
+  const l = [{ tipo: "despesa", veiculoId: "v", descricao: "Gasolina", data: "2026-12-01", km: 100 }, { tipo: "despesa", veiculoId: "v", descricao: "Troca de óleo", data: "2026-12-20", km: 300 }, { tipo: "despesa", veiculoId: "w", descricao: "x", litros: 5, data: "2026-12-10", km: 50 }];
+  assert.equal(ultimoAbast(l, "v", hoje).km, 100);
+  assert.equal(ultimoAbast(l, "", hoje).veiculoId, "w");
+  assert.equal(ultimoAbast(l, "z", hoje), null);
+  assert.equal(ultimoKm(l, "v").km, 300);
 });

@@ -497,15 +497,24 @@ body:has(.lqo) .toast{bottom:auto;top:calc(10px + env(safe-area-inset-top))}
 .lq-tec+.lq-pe{border-top:0}
 /* com o teclado do aparelho aberto ou com as opções abertas, o teclado de números sai para dar espaço */
 .lq:has(.lq-corpo input:focus) .lq-tec,.lq.lq-aberto .lq-tec{display:none}
+.lq-cu{display:none}.lq[data-tipo=abastecer] .lq-desc{display:none}.lq[data-tipo=abastecer] #lqs-avei{margin-top:2px}
+.lq-num{height:60px;border:1px solid var(--line);border-radius:14px;background:var(--card);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;text-align:left;padding:0 14px;line-height:1.2}
+.lq-num small{display:block;font-size:12px;font-weight:400;color:var(--mut)}.lq-num.vz{color:color-mix(in srgb,var(--ink) 35%,transparent)}
+.lq-num.on{border-color:var(--pri);box-shadow:inset 0 0 0 1px var(--pri)}.lq-val.on label{border-bottom:2px solid var(--pri)}
+.lq-dica{margin:0;font-size:13px;color:var(--mut)}.lq-dica.neg{color:var(--bad)}.lq-dica b{color:var(--ink)}
 @media(min-width:721px){.lq #lqs-data{display:inline-block;margin-right:24px;vertical-align:top}}
 @media(max-width:720px){
   .ov.lqo{place-items:end stretch;padding:0;padding-top:env(safe-area-inset-top)}
   .modal.lq{max-width:none;width:100%;height:100%;max-height:820px;border-radius:22px 22px 0 0;border-bottom:0}
-  .lq-top{padding:12px 12px 0}.lq-val{padding:8px 16px 6px;min-height:66px}
+  .lq-cu{display:inline}.lq-lg{display:none}.lq-seg button{font-size:13px;padding:0 2px}
+  .lq-top{padding:12px 8px 0 12px;gap:2px}.lq-val{padding:8px 16px 6px;min-height:66px}
   /* uma linha por assunto: rola para o lado em vez de empilhar */
   .lq-l{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:1px 16px;scrollbar-width:none;overscroll-behavior-x:contain}.lq-l::-webkit-scrollbar{display:none}
   .lq-quebra .lq-l{flex-wrap:wrap}
   .lq-c{min-height:40px}
+  /* o aviso com Desfazer fica sobre o valor vazio, sem tapar as abas nem o teclado; some ao digitar */
+  body:has(.lqo) .toast{top:calc(max(env(safe-area-inset-top),100dvh - 820px) + 64px)}
+  .lq-pe .ghost{flex:1.4;white-space:nowrap}
   .lq-pe{padding:8px 12px calc(10px + env(safe-area-inset-bottom))}.lq-pe .btn{height:50px;font-size:15px;padding:0 8px}
   /* os outros formulários também sobem de baixo, com campos maiores e botões sempre à vista.
      16px evita que o iPhone dê zoom na tela ao tocar num campo */
