@@ -95,6 +95,21 @@ export const ultimoAbast = (lancs, veiculoId, hoje) => lancs.filter(l => l.tipo 
   .sort((a, b) => b.data.localeCompare(a.data) || (Number(b.km) || 0) - (Number(a.km) || 0))[0] || null;
 // Maior km já lançado de um veículo (o odômetro só sobe)
 export const ultimoKm = (lancs, veiculoId) => lancs.filter(l => l.veiculoId === veiculoId && Number(l.km) > 0).sort((a, b) => b.km - a.km)[0] || null;
+// Quando o veículo recebeu dados pela última vez: hora em que a despesa foi lançada (as antigas, sem essa hora, usam a data) ou registro no plano do manual
+export function ultimoDado(lancs, veiculoId, plano, hoje) {
+  const teto = d => !d ? "" : d > hoje ? hoje : d, ds = lancs.filter(l => l.tipo === "despesa" && l.veiculoId === veiculoId).map(l => l.alteradoEm || teto(l.data));
+  return [...ds, plano?.registradoEm || "", teto(plano?.odometro?.data), ...Object.values(plano?.feitos || {}).map(f => teto(f?.data))].reduce((a, b) => b > a ? b : a, "");
+}
+// O veículo que recebeu dados por último vem primeiro; sem nenhum dado, vai para o fim em ordem alfabética
+export function ordemVeiculos(veiculos, lancs, planos, hoje) {
+  const q = new Map(veiculos.map(v => [v.id, ultimoDado(lancs, v.id, planos?.[v.id], hoje)]));
+  return [...veiculos].sort((a, b) => q.get(b.id).localeCompare(q.get(a.id)) || a.nome.localeCompare(b.nome));
+}
+// Plano do manual: marca a hora só quando entra km ou manutenção nova (mudar o tipo de plano, ou apagar um registro, não conta)
+export function carimboPlano(antes, novo) {
+  const dif = (a, b) => !!b && (a?.km !== b.km || a?.data !== b.data);
+  return dif(antes?.odometro, novo.odometro) || Object.entries(novo.feitos || {}).some(([k, f]) => dif(antes?.feitos?.[k], f)) ? { ...novo, registradoEm: new Date().toISOString() } : novo;
+}
 
 /* ---------- tela ---------- */
 // "abastecer" é uma despesa com veículo, km e litros: grava igual, só a tela é outra

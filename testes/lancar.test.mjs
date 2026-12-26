@@ -1,7 +1,7 @@
 // Rodar: node --test testes/*.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { interpretar, historico, prever, ultimoAbast, ultimoKm } from "../lancar.js";
+import { interpretar, historico, prever, ultimoAbast, ultimoKm, ordemVeiculos, carimboPlano } from "../lancar.js";
 
 const hoje = "2026-12-25", origens = [{ v: "k:n", nome: "Nubank" }, { v: "c:n", nome: "Nubank" }, { v: "c:a", nome: "Carteira" }, { v: "k:x", nome: "Cartão roxo" }];
 const le = (t, o = {}) => interpretar(t, { hoje, origens, ...o });
@@ -46,4 +46,23 @@ test("último abastecimento e km", () => {
   assert.equal(ultimoAbast(l, "", hoje).veiculoId, "w");
   assert.equal(ultimoAbast(l, "z", hoje), null);
   assert.equal(ultimoKm(l, "v").km, 300);
+});
+test("veículos: quem recebeu dados por último vem primeiro", () => {
+  const vs = [["k", "Kombi"], ["m", "March"], ["p", "Palio"], ["c", "CG"]].map(([id, nome]) => ({ id, nome })), ordem = (ls, planos) => ordemVeiculos(vs, ls, planos, hoje).map(v => v.id).join("");
+  const l = (veiculoId, data, alteradoEm) => ({ tipo: "despesa", veiculoId, data, ...(alteradoEm ? { alteradoEm } : {}) });
+  assert.equal(ordem([]), "ckmp"); // sem dados: alfabética
+  const ls = [l("m", "2026-12-24", "2026-12-24T12:00:00.000Z")];
+  assert.equal(ordem(ls), "mckp");
+  ls.push(l("k", "2026-12-25", "2026-12-25T12:00:00.000Z"));
+  assert.equal(ordem(ls), "kmcp");
+  assert.equal(ordem([...ls, l("p", "2026-12-20", "2026-12-25T13:00:00.000Z")]), "pkmc"); // vale quando foi lançado, não a data do gasto
+  assert.equal(ordem([...ls, l("p", "2026-12-01"), l("c", "2027-03-01")]), "kcmp"); // antigos sem hora: data, e parcela futura não passa de hoje
+  assert.equal(ordem(ls, { p: { feitos: { oleo: { km: 1, data: "2026-10-01" } }, registradoEm: "2026-12-25T14:00:00.000Z" } }), "pkmc");
+});
+test("plano do manual: só km ou manutenção nova marca a hora", () => {
+  const a = { plano: "x", odometro: { km: 10, data: hoje }, feitos: { oleo: { km: 5, data: "2026-12-01" } } };
+  assert.equal(carimboPlano(a, { ...a, severo: true }).registradoEm, undefined);
+  assert.equal(carimboPlano(a, { ...a, feitos: {} }).registradoEm, undefined);
+  assert.ok(carimboPlano(a, { ...a, feitos: { ...a.feitos, freio: { km: 9, data: hoje } } }).registradoEm);
+  assert.ok(carimboPlano(undefined, { odometro: { km: 10, data: hoje } }).registradoEm);
 });
