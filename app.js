@@ -631,9 +631,9 @@ const altTxt = l => { if (!l.alteradoEm) return ""; const d = new Date(l.alterad
 const linha = (l, sel) => {
   const c = l.tipo === "transferencia" ? { icone: "⇄", cor: "#5b6ee0" } : l.reembolso ? { icone: "↩", cor: by("pessoas", l.pessoaId)?.cor || "#2e9e5b" } : cat(l.emprestimo ? "__emp" : l.categoriaId);
   const sinal = l.tipo === "receita" ? "pos" : l.tipo === "despesa" ? "neg" : "";
-  if (sel instanceof Set) return `<div class="row ${sel.has(l.id) ? "selr" : ""}" data-act="selL" data-id="${l.id}"><span class="ck ${sel.has(l.id) ? "on" : ""}">✓</span>${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}${l.estornado ? ` <small class="mut">↩ estornado ${brl(l.estornado)}</small>` : ""}</div><small>${sub(l)}${fatHint(l)}${altTxt(l)}</small></div><span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span></div>`;
+  if (sel instanceof Set) return `<div class="row ${sel.has(l.id) ? "selr" : ""}" data-act="selL" data-id="${l.id}"><span class="ck ${sel.has(l.id) ? "on" : ""}">✓</span>${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}${l.estornado ? ` <small class="mut">↩ estornado ${brl(l.estornado)}</small>` : ""}</div><small>${sub(l)}${fatHint(l)}${altTxt(l)}</small></div><span class="val ${l.valor < 0 ? "pos" : sinal}">${l.tipo === "despesa" ? (l.valor < 0 ? "+" : "-") : ""}${brl(Math.abs(l.valor))}</span></div>`;
   return `<div class="row" data-act="editL" data-id="${l.id}">${av(c.icone, c.cor)}<div class="tx"><div>${esc(l.descricao)}</div><small>${sub(l)}${fatHint(l)}${altTxt(l)}</small></div>
-  <span class="val ${sinal}">${l.tipo === "despesa" ? "-" : ""}${brl(l.valor)}</span>${l.cartaoId ? '<span class="ck" style="border:0;color:var(--mut)">💳</span>' : `<button class="ck ${l.efetivada ? "on" : ""}" data-act="toggleL" data-id="${l.id}" title="Efetivada">✓</button>`}</div>`;
+  <span class="val ${l.valor < 0 ? "pos" : sinal}">${l.tipo === "despesa" ? (l.valor < 0 ? "+" : "-") : ""}${brl(Math.abs(l.valor))}</span>${l.cartaoId ? '<span class="ck" style="border:0;color:var(--mut)">💳</span>' : `<button class="ck ${l.efetivada ? "on" : ""}" data-act="toggleL" data-id="${l.id}" title="Efetivada">✓</button>`}</div>`;
 };
 function lancFiltrados() {
   const q = S.busca.toLowerCase();
@@ -2441,10 +2441,16 @@ const A = {
         await store.add("lancamentos", { tipo: "receita", descricao: `Pagamento de ${p.nome}`, valor, data: v.data, categoriaId: "", contaId: v.contaId, cartaoId: "", contaDestinoId: "", pessoaId: p.id, reembolso: true, efetivada: true, recorrencia: "variavel" }); } }); },
   estorno: d => { const c = by("cartoes", d.id), cand = S.data.lancamentos.filter(l => l.cartaoId === c.id && l.tipo === "despesa" && l.valor > 0).sort((a, b) => (fatMes(b) === S.mes) - (fatMes(a) === S.mes) || b.data.localeCompare(a.data)).slice(0, 80);
     if (!cand.length) return toast("Este cartão ainda não tem compras para estornar.");
-    openForm({ title: `Estorno no ${esc(c.nome)}`, values: { id: cand[0].id, valor: "" },
-      fields: [{ k: "id", label: "Qual compra foi estornada", type: "select", options: cand.map(l => [l.id, `${dataBR(l.data).slice(0, 5)} · ${l.descricao}${l.parcelas > 1 ? ` ${l.parcela}/${l.parcelas}` : ""} · ${brl(l.valor)}`]) },
+    openForm({ title: `Estorno no ${esc(c.nome)}`, values: { id: cand[0].id, valor: "", onde: "compra" },
+      fields: [{ k: "onde", label: "Como lançar", type: "select", options: [["compra", "Abater na própria compra (ainda está nesta fatura)"], ["credito", "Crédito na fatura de " + MESES[Number(S.mes.slice(5)) - 1].toLowerCase() + " (a compra já foi paga em fatura anterior)"]] },
+        { k: "id", label: "Qual compra foi estornada", type: "select", options: cand.map(l => [l.id, `${dataBR(l.data).slice(0, 5)} · ${l.descricao}${l.parcelas > 1 ? ` ${l.parcela}/${l.parcelas}` : ""} · ${brl(l.valor)}`]) },
         { k: "valor", label: "Valor estornado (R$) — deixe vazio para estornar a compra toda", type: "money" }],
       onSave: async v => { const l = by("lancamentos", v.id); if (!l) return false; const est = v.valor ? parseMoney(v.valor) : l.valor;
+        if (v.onde === "credito") { // compra paga em fatura anterior: entra como crédito (valor negativo) na fatura aberta, sem mexer na compra original
+          const maxo = l.valorOrig ?? l.valor; if (!(est > 0) || est > maxo + 0.005) { toast(`Informe um valor entre R$ 0,01 e ${brl(maxo)}.`); return false; }
+          const { id: _i, ...base } = l; delete base.faturaRef; delete base.importId; delete base.descOrig; delete base.grupoId; delete base.parcela; delete base.parcelas; delete base.km; delete base.litros; delete base.valorOrig; delete base.estornado; delete base.boletoId; delete base.boletoVenc;
+          await store.add("lancamentos", { ...base, descricao: "Estorno: " + l.descricao, valor: -est, data: dataNoMes(S.mes, 1), faturaRef: S.mes, recorrencia: "variavel", efetivada: false, estornoDe: l.id });
+          toast(`Crédito de ${brl(est)} lançado na fatura de ${MESES[Number(S.mes.slice(5)) - 1].toLowerCase()}.`); return; }
         if (!(est > 0) || est > l.valor + 0.005) { toast(`Informe um valor entre R$ 0,01 e ${brl(l.valor)}.`); return false; }
         await store.set("lancamentos", l.id, { ...l, valorOrig: l.valorOrig ?? l.valor, valor: r2(l.valor - est), estornado: r2((l.estornado || 0) + est) }); toast(`Estorno de ${brl(est)} registrado — a fatura foi abatida.`); } }); },
   importar: d => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".ofx,.qfx,.csv,.txt,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; inp.style.display = "none"; inp.id = "impfile";
