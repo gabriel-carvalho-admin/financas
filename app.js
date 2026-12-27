@@ -1886,7 +1886,7 @@ const optCats = t => S.data.categorias.filter(c => c.tipo === t).sort((a, b) => 
 
 // Confere os campos de um lançamento e devolve o registro pronto (ou o texto do erro)
 function montarLanc(v, o = {}) {
-  const valor = parseMoney(v.valor); if (valor <= 0) return "Informe um valor maior que zero.";
+  const valor = parseMoney(v.valor); if (o.estornoDe ? valor === 0 : valor <= 0) return "Informe um valor maior que zero."; // crédito de estorno (valor negativo) pode ser editado
   if (!v.data) return "Informe a data.";
   const tq = Number(by("veiculos", v.veiculoId)?.tanque) || 0; if (v.tipo === "despesa" && v.veiculoId && tq && parseMoney(v.litros) > tq + 0.005) return `Os litros (${parseMoney(v.litros)} L) passam da capacidade do tanque (${String(tq).replace(".", ",")} L).`;
   const noCartao = v.tipo === "despesa" && v.origem.startsWith("k:"), id = v.origem.slice(2);
